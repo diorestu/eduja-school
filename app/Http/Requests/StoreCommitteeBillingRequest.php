@@ -64,7 +64,7 @@ class StoreCommitteeBillingRequest extends FormRequest
             'target_department_id' => ['nullable', Rule::prohibitedIf(! $smk), 'integer', Rule::exists('departments', 'id')->where(fn ($q) => $q->where('school_id', $schoolId)->orWhereNull('school_id'))],
             'target_generation' => ['nullable', 'integer', 'between:1900,2200'],
             'target_class_id' => ['nullable', 'integer', Rule::exists('school_classes', 'id')->where(fn ($q) => $q->where('school_id', $schoolId)->where('academic_year_id', $this->input('academic_year_id')))],
-            'target_student_id' => ['nullable', 'integer', Rule::exists('students', 'id')->where(fn ($q) => $q->where('school_id', $schoolId)->where('is_active', true)->where('status', 'active'))],
+            'target_student_id' => ['nullable', 'integer', Rule::exists('students', 'id')->where(fn ($q) => $q->where('school_id', $schoolId))],
         ];
     }
 }

@@ -72,24 +72,27 @@ class ExpensePostingService
                 return;
             }
             app(FinancePeriodGuard::class)->assertOpen($expense->school_id, $expense->transaction_date, $expense->source_funding, $expense->bos_year);
-            if (preg_match('/^(bos|bop|dak)/i', $expense->source_funding) && $expense->budget_plan_id) {
+            if ($expense->budget_plan_id) {
                 $plan = \App\Models\BudgetPlan::where('school_id', $expense->school_id)->whereKey($expense->budget_plan_id)->lockForUpdate()->first();
                 $year = $plan?->budgetYear;
+                $isBos = (bool) preg_match('/^(bos|bop|dak)/i', $expense->source_funding);
                 if (! $plan || $plan->status !== 'approved' || $year?->status !== 'active'
                     || $expense->transaction_date->lt($year->start_date) || $expense->transaction_date->gt($year->end_date)
-                    || (strcasecmp($plan->source_funding, $expense->source_funding) !== 0 && strcasecmp($expense->source_funding, 'BOS') !== 0)) {
-                    throw ValidationException::withMessages(['budget_plan_id' => 'Pilih kegiatan BOS yang sudah disetujui pada tahun anggaran aktif sesuai sumber dana dan tanggal transaksi.']);
+                    || ($isBos && strcasecmp($plan->source_funding, $expense->source_funding) !== 0 && strcasecmp($expense->source_funding, 'BOS') !== 0)) {
+                    throw ValidationException::withMessages(['budget_plan_id' => 'Pilih kegiatan yang sudah disetujui pada tahun anggaran aktif sesuai sumber dana dan tanggal transaksi.']);
                 }
                 $spent = \App\Models\Expense::where('school_id', $expense->school_id)->where('budget_plan_id', $plan->id)->whereNotNull('posted_at')->sum('amount');
                 if (BillingPaymentService::cents($spent) + BillingPaymentService::cents($expense->amount) > BillingPaymentService::cents($plan->amount)) {
-                    throw ValidationException::withMessages(['amount' => 'Nominal belanja melebihi sisa anggaran kegiatan BOS.']);
+                    throw ValidationException::withMessages(['amount' => 'Nominal belanja melebihi sisa anggaran. Ajukan revisi anggaran dan approval kepala sekolah.']);
                 }
-                $bosAccount = SchoolAccount::where('school_id', $expense->school_id)->whereKey($expense->account_id)->first();
-                if ($bosAccount && (strtolower($bosAccount->source_funding ?? '') !== 'bos' && strtolower($bosAccount->type) !== 'bos')) {
-                    throw ValidationException::withMessages(['account_id' => 'Pilih rekening BOS milik sekolah.']);
-                }
-                if ($expense->budget_category_id && (int) $expense->budget_category_id !== (int) $plan->budget_category_id) {
-                    throw ValidationException::withMessages(['budget_category_id' => 'Komponen belanja harus sesuai kegiatan BOS.']);
+                if ($isBos) {
+                    $bosAccount = SchoolAccount::where('school_id', $expense->school_id)->whereKey($expense->account_id)->first();
+                    if ($bosAccount && (strtolower($bosAccount->source_funding ?? '') !== 'bos' && strtolower($bosAccount->type) !== 'bos')) {
+                        throw ValidationException::withMessages(['account_id' => 'Pilih rekening BOS milik sekolah.']);
+                    }
+                    if ($expense->budget_category_id && (int) $expense->budget_category_id !== (int) $plan->budget_category_id) {
+                        throw ValidationException::withMessages(['budget_category_id' => 'Komponen belanja harus sesuai kegiatan BOS.']);
+                    }
                 }
             }
             [$account, $wallet] = $this->sources($expense->school_id, $expense->getAttributes());

@@ -21,6 +21,11 @@ class BudgetPlan extends Model
         return $this->belongsTo(BudgetYear::class);
     }
 
+    public function budgetCategory(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(BudgetCategory::class);
+    }
+
     public function revisions(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(BudgetPlanRevision::class);

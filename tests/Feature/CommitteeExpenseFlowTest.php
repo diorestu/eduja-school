@@ -143,9 +143,25 @@ it('executes a committee expense immediately when its master does not require ap
     expect(ApprovalRequest::count())->toBe(0);
 });
 
+function bosApprovedPlanFixture(int $school, int $amount = 500000): \App\Models\BudgetPlan
+{
+    $budgetYear = \App\Models\BudgetYear::create(['school_id' => $school, 'name' => '2026', 'start_date' => '2026-01-01', 'end_date' => '2026-12-31', 'status' => 'active']);
+    $category = \App\Models\BudgetCategory::firstOrCreate(
+        ['school_id' => $school, 'source_funding' => 'BOS Reguler', 'name' => 'Belanja barang'],
+        ['code' => 'REG-01', 'is_active' => true]
+    );
+
+    return \App\Models\BudgetPlan::create([
+        'school_id' => $school, 'budget_year_id' => $budgetYear->id, 'budget_category_id' => $category->id,
+        'source_funding' => 'BOS Reguler', 'program_name' => 'Pembelajaran', 'activity_name' => 'Pengadaan buku',
+        'amount' => $amount, 'status' => 'approved',
+    ]);
+}
+
 it('rejects a non BOS bank for a BOS expense before creating an approval', function () {
     extract(committeeExpenseFixture($this));
-    $this->post('/bos/belanja', [...$payload, 'category' => 'BOS', 'source_funding' => 'BOS', 'payment_method' => 'Transfer', 'account_id' => $bank->id])
+    $plan = bosApprovedPlanFixture($school);
+    $this->post('/bos/belanja', [...$payload, 'category' => 'BOS', 'source_funding' => 'BOS Reguler', 'budget_plan_id' => $plan->id, 'payment_method' => 'Transfer', 'account_id' => $bank->id])
         ->assertSessionHasErrors('account_id');
     expect(Expense::count())->toBe(0);
 });
@@ -159,19 +175,21 @@ it('uses only the three supported BOS funding sources for components', function 
 
 it('offers and executes a BOS expense type configured for direct posting', function () {
     extract(committeeExpenseFixture($this));
+    $plan = bosApprovedPlanFixture($school);
     $type->update(['source_funding' => 'BOS', 'requires_approval' => false]);
     $bank->update(['source_funding' => 'bos']);
     $this->get('/bos/belanja?tab=bos')->assertOk()->assertSee('id="create-bos-expense-type"', false);
-    $this->post('/bos/belanja', [...$payload, 'category' => 'BOS', 'source_funding' => 'BOS', 'payment_method' => 'Transfer', 'account_id' => $bank->id])->assertSessionHasNoErrors();
+    $this->post('/bos/belanja', [...$payload, 'category' => 'BOS', 'source_funding' => 'BOS Reguler', 'budget_plan_id' => $plan->id, 'payment_method' => 'Transfer', 'account_id' => $bank->id])->assertSessionHasNoErrors();
     expect(Expense::firstOrFail()->status)->toBe('approved')->and($bank->fresh()->current_balance)->toBe('1875000.00')
         ->and($wallet->fresh()->nominal)->toBe('500000.00')->and(ApprovalRequest::count())->toBe(0);
 });
 
 it('keeps BOS expenses pending when supplied a direct committee expense type', function () {
     extract(committeeExpenseFixture($this));
+    $plan = bosApprovedPlanFixture($school);
     $type->update(['requires_approval' => false]);
     $bank->update(['source_funding' => 'bos']);
-    $this->post('/bos/belanja', [...$payload, 'category' => 'BOS', 'source_funding' => 'BOS', 'payment_method' => 'Transfer', 'account_id' => $bank->id])->assertSessionHasNoErrors();
+    $this->post('/bos/belanja', [...$payload, 'category' => 'BOS', 'source_funding' => 'BOS Reguler', 'budget_plan_id' => $plan->id, 'payment_method' => 'Transfer', 'account_id' => $bank->id])->assertSessionHasNoErrors();
     expect(Expense::firstOrFail()->status)->toBe('pending')->and($bank->fresh()->current_balance)->toBe('2000000.00');
 });
 
@@ -223,5 +241,40 @@ it('requires an approved budget plan for every new BOS expense', function () {
         'expense_name' => 'Belanja tanpa anggaran', 'amount' => 100000, 'transaction_date' => '2026-10-23',
         'payment_method' => 'Transfer', 'account_id' => $bank->id,
     ])->assertSessionHasErrors('budget_plan_id');
+    expect(Expense::count())->toBe(0);
+});
+
+it('renders komite and bos financial reports without missing expense column errors', function () {
+    extract(committeeExpenseFixture($this));
+    $type->update(['requires_approval' => false]);
+    $this->post('/bos/belanja', $payload)->assertSessionHasNoErrors();
+
+    $plan = bosApprovedPlanFixture($school);
+    $bank->update(['source_funding' => 'bos', 'current_balance' => 2000000]);
+    $bosType = ExpenseType::create(['school_id' => $school, 'code' => 'BOS-0001', 'name' => 'Belanja Buku BOS', 'source_funding' => 'BOS Reguler', 'requires_approval' => false]);
+    $this->post('/bos/belanja', [
+        'category' => 'BOS', 'source_funding' => 'BOS Reguler', 'budget_plan_id' => $plan->id,
+        'expense_type_id' => $bosType->id, 'expense_name' => 'Beli buku BOS', 'amount' => 150000,
+        'transaction_date' => '2026-10-23', 'payment_method' => 'Transfer', 'account_id' => $bank->id,
+    ])->assertSessionHasNoErrors();
+
+    $this->get('/finance/reports?tab=komite')->assertOk()->assertSee('Laporan Keuangan Komite')->assertSee('Operasional Komite');
+    $this->get('/finance/reports?tab=bos')->assertOk()->assertSee('Laporan Keuangan Dana BOS')->assertSee('Belanja barang')->assertSee('Pembelajaran / Pengadaan buku');
+});
+
+it('shows komite budget context and rejects an over-budget komite expense', function () {
+    extract(committeeExpenseFixture($this));
+    $budgetYear = \App\Models\BudgetYear::create(['school_id' => $school, 'name' => '2026', 'start_date' => '2026-01-01', 'end_date' => '2026-12-31', 'status' => 'active']);
+    $plan = \App\Models\BudgetPlan::create([
+        'school_id' => $school, 'budget_year_id' => $budgetYear->id,
+        'source_funding' => 'Komite', 'program_name' => 'Operasional Komite', 'activity_name' => 'Rapat Pleno',
+        'amount' => 100000, 'status' => 'approved',
+    ]);
+
+    $this->get('/bos/belanja?tab=komite')->assertOk()
+        ->assertViewHas('komiteBudgets', fn ($plans) => (float) $plans->firstWhere('id', $plan->id)->remaining_amount === 100000.0);
+
+    $this->post('/bos/belanja', [...$payload, 'budget_plan_id' => $plan->id])
+        ->assertSessionHasErrors('budget_plan_id');
     expect(Expense::count())->toBe(0);
 });

@@ -739,23 +739,56 @@ it('renders modern data-table on tagihan, pemasukan, pengeluaran, and approvals 
     expect(preg_match('/<button[^>]*>\s*\+/', $respApprovals->getContent()))->toBe(0);
 
     // 5. Test update belanja
+    $bosBudgetYearId = DB::table('budget_years')->insertGetId([
+        'school_id' => $schoolId,
+        'name' => '2026',
+        'start_date' => '2026-01-01',
+        'end_date' => '2026-12-31',
+        'status' => 'active',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $bosBudgetCatId = DB::table('budget_categories')->insertGetId([
+        'school_id' => $schoolId,
+        'code' => 'REG-01',
+        'name' => 'Belanja barang',
+        'source_funding' => 'BOS Reguler',
+        'is_active' => true,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $bosBudgetPlanId = DB::table('budget_plans')->insertGetId([
+        'school_id' => $schoolId,
+        'budget_year_id' => $bosBudgetYearId,
+        'budget_category_id' => $bosBudgetCatId,
+        'source_funding' => 'BOS Reguler',
+        'program_name' => 'Perpustakaan',
+        'activity_name' => 'Pengadaan Buku',
+        'amount' => 5000000,
+        'status' => 'approved',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
     $expenseId = DB::table('expenses')->insertGetId([
         'school_id' => $schoolId,
         'academic_year_id' => $activeYearId,
+        'budget_plan_id' => $bosBudgetPlanId,
+        'budget_category_id' => $bosBudgetCatId,
         'expense_name' => 'Pembelian Buku Perpustakaan',
         'amount' => 2000000,
         'transaction_date' => '2026-10-01',
-        'source_funding' => 'BOS',
+        'source_funding' => 'BOS Reguler',
         'payment_method' => 'Transfer',
         'created_at' => now(),
         'updated_at' => now(),
     ]);
 
     $this->put(route('bos.belanja.update', $expenseId), [
+        'budget_plan_id' => $bosBudgetPlanId,
         'expense_name' => 'Pembelian Buku Perpustakaan Revisi',
         'amount' => 2500000,
         'transaction_date' => '2026-10-02',
-        'source_funding' => 'BOS',
+        'source_funding' => 'BOS Reguler',
         'payment_method' => 'Transfer',
         'recipient_name' => 'Toko Gramedia',
     ])->assertRedirect()->assertSessionHas('success', 'Transaksi pengeluaran berhasil diperbarui.');
@@ -1372,11 +1405,33 @@ it('implements Flow Input Pengeluaran Komite and BOS matching Menu Bendahara pag
     expect((float) $cash->fresh()->current_balance)->toBe(550000.0);
 
     // 3. Submit BOS Expense with Document Checklists (Page 32-33)
+    $bosYearId = DB::table('budget_years')->insertGetId([
+        'school_id' => $schoolId,
+        'name' => '2026',
+        'start_date' => '2026-01-01',
+        'end_date' => '2026-12-31',
+        'status' => 'active',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $bosPlanId = DB::table('budget_plans')->insertGetId([
+        'school_id' => $schoolId,
+        'budget_year_id' => $bosYearId,
+        'budget_category_id' => $budgetCatId,
+        'source_funding' => 'BOS Reguler',
+        'program_name' => 'Ujian Sekolah',
+        'activity_name' => 'Pengadaan Kertas',
+        'amount' => 5000000,
+        'status' => 'approved',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
     $this->post(route('bos.belanja.store'), [
         'category' => 'BOS',
-        'source_funding' => 'BOS',
+        'source_funding' => 'BOS Reguler',
         'academic_year_id' => $academicYearId,
         'budget_category_id' => $budgetCatId,
+        'budget_plan_id' => $bosPlanId,
         'expense_name' => 'Pengadaan Kertas & ATK Ujian',
         'amount' => 2500000,
         'transaction_date' => '2026-07-29',
@@ -2133,10 +2188,41 @@ it('rejects recording expense when amount exceeds selected account or virtual wa
     $this->actingAs($bendahara)->withSession(['active_school_id' => $schoolId]);
 
     // 1. Submit BOS expense exceeding account balance (5.000.000 > 3.000.000)
+    $bosYearId = DB::table('budget_years')->insertGetId([
+        'school_id' => $schoolId,
+        'name' => '2026',
+        'start_date' => '2026-01-01',
+        'end_date' => '2026-12-31',
+        'status' => 'active',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $bosCatId = DB::table('budget_categories')->insertGetId([
+        'school_id' => $schoolId,
+        'code' => 'REG-02',
+        'name' => 'Belanja modal',
+        'source_funding' => 'BOS Reguler',
+        'is_active' => true,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $bosPlanId = DB::table('budget_plans')->insertGetId([
+        'school_id' => $schoolId,
+        'budget_year_id' => $bosYearId,
+        'budget_category_id' => $bosCatId,
+        'source_funding' => 'BOS Reguler',
+        'program_name' => 'Sarpras',
+        'activity_name' => 'Laptop Sekolah',
+        'amount' => 10000000,
+        'status' => 'approved',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
     $responseBos = $this->post('/bos/belanja', [
         'category' => 'BOS',
-        'source_funding' => 'BOS',
+        'source_funding' => 'BOS Reguler',
         'academic_year_id' => $academicYearId,
+        'budget_plan_id' => $bosPlanId,
         'expense_name' => 'Pengadaan Laptop Sekolah',
         'amount' => 5000000,
         'transaction_date' => '2026-10-08',

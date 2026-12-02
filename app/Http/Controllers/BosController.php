@@ -229,15 +229,8 @@ class BosController extends Controller
 
         $virtualWallets = VirtualWallet::where('school_id', $schoolId)->where('status', 'active')->get();
         $schoolAccounts = SchoolAccount::where('school_id', $schoolId)->where('is_active', true)->get();
-        $bosBudgets = BudgetPlan::where('school_id', $schoolId)->where('status', 'approved')->whereHas('budgetYear', fn ($q) => $q->where('status', 'active'))
-            ->where(fn ($q) => $q->whereRaw('LOWER(source_funding) LIKE ?', ['bos%'])->orWhereRaw('LOWER(source_funding) LIKE ?', ['bop%'])->orWhereRaw('LOWER(source_funding) LIKE ?', ['dak%']))->get();
-        $bosBudgets->each(function ($plan) use ($schoolId) {
-            $realized = (float) Expense::where('school_id', $schoolId)->where('budget_plan_id', $plan->id)->whereNotNull('posted_at')->sum('amount');
-            $plan->setAttribute('budget_amount', (float) $plan->amount);
-            $plan->setAttribute('realized_amount', $realized);
-            $plan->setAttribute('remaining_amount', max(0, (float) $plan->amount - $realized));
-            $plan->setAttribute('revision_url', route('finance.budgets.revisions'));
-        });
+        $bosBudgets = $this->budgetPlansWithUsage((int) $schoolId, true);
+        $komiteBudgets = $this->budgetPlansWithUsage((int) $schoolId, false);
 
         $pageTitle = match ($tab) {
             'komite' => 'Pengeluaran Komite (Operasional)',
@@ -260,6 +253,7 @@ class BosController extends Controller
             'committeeAccounts' => $schoolAccounts->filter(fn ($account) => $account->isCommitteePaymentAccount()),
             'bosAccounts' => $schoolAccounts->filter(fn ($account) => $account->isBosBankAccount()),
             'bosBudgets' => $bosBudgets,
+            'komiteBudgets' => $komiteBudgets,
             'bosSources' => app(\App\Services\BosIncomeService::class)->sources((int) $schoolId),
         ]);
     }
@@ -305,18 +299,8 @@ class BosController extends Controller
             throw \Illuminate\Validation\ValidationException::withMessages(['academic_year_id' => 'Lengkapi tahun ajaran aktif sekolah sebelum mencatat pengeluaran.']);
         }
 
-        if (! empty($validated['budget_plan_id']) && ! $operational) {
-            $plan = BudgetPlan::where('school_id', $schoolId)->findOrFail($validated['budget_plan_id']);
-            $realized = (float) Expense::where('school_id', $schoolId)->where('budget_plan_id', $plan->id)->whereNotNull('posted_at')->sum('amount');
-            $remaining = max(0, (float) $plan->amount - $realized);
-            if ((float) $validated['amount'] > $remaining) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
-                    'budget_plan_id' => 'Nominal melebihi sisa anggaran. Ajukan revisi anggaran dan tunggu approval kepala sekolah sebelum mencatat pengeluaran.',
-                ]);
-            }
-            $validated['source_funding'] = $plan->source_funding;
-            $validated['budget_category_id'] = $plan->budget_category_id;
-            $validated['bos_year'] = $validated['bos_year'] ?? (int) substr($validated['transaction_date'], 0, 4);
+        if (! empty($validated['budget_plan_id'])) {
+            $this->validateBudgetPlanAllocation((int) $schoolId, $validated, (bool) $operational);
         }
 
         $validated['tax_amount'] = $request->has('tax_amount') ? $request->input('tax_amount') : 0.00;
@@ -409,16 +393,8 @@ class BosController extends Controller
             }
         }
 
-        if (! empty($validated['budget_plan_id']) && ! $committee) {
-            $plan = BudgetPlan::where('school_id', $schoolId)->findOrFail($validated['budget_plan_id']);
-            $realized = (float) Expense::where('school_id', $schoolId)->where('budget_plan_id', $plan->id)->whereNotNull('posted_at')->sum('amount');
-            if ((float) $validated['amount'] > max(0, (float) $plan->amount - $realized)) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
-                    'budget_plan_id' => 'Nominal melebihi sisa anggaran. Ajukan revisi anggaran dan tunggu approval kepala sekolah sebelum mengubah pengeluaran.',
-                ]);
-            }
-            $validated['source_funding'] = $plan->source_funding;
-            $validated['budget_category_id'] = $plan->budget_category_id;
+        if (! empty($validated['budget_plan_id'])) {
+            $this->validateBudgetPlanAllocation((int) $schoolId, $validated, (bool) $committee, $expense->id);
         }
 
         $validated['tax_amount'] = $request->filled('tax_amount') ? (float) $request->input('tax_amount') : 0.00;
@@ -464,5 +440,60 @@ class BosController extends Controller
                 'account_id' => $request->input('account_id'),
             ]),
         ]);
+    }
+
+    /**
+     * Load approved budget plans on active budget years along with realization and remaining amounts.
+     */
+    private function budgetPlansWithUsage(int $schoolId, bool $bos): \Illuminate\Support\Collection
+    {
+        $plans = BudgetPlan::where('school_id', $schoolId)
+            ->where('status', 'approved')
+            ->whereHas('budgetYear', fn ($q) => $q->where('status', 'active'))
+            ->when(
+                $bos,
+                fn ($q) => $q->where(fn ($sub) => $sub->whereRaw('LOWER(source_funding) LIKE ?', ['bos%'])
+                    ->orWhereRaw('LOWER(source_funding) LIKE ?', ['bop%'])
+                    ->orWhereRaw('LOWER(source_funding) LIKE ?', ['dak%'])),
+                fn ($q) => $q->whereRaw('LOWER(source_funding) = ?', ['komite'])
+            )
+            ->get();
+
+        $plans->each(function ($plan) use ($schoolId) {
+            $realized = (float) Expense::where('school_id', $schoolId)
+                ->where('budget_plan_id', $plan->id)
+                ->whereNotNull('posted_at')
+                ->sum('amount');
+            $plan->setAttribute('budget_amount', (float) $plan->amount);
+            $plan->setAttribute('realized_amount', $realized);
+            $plan->setAttribute('remaining_amount', max(0, (float) $plan->amount - $realized));
+            $plan->setAttribute('revision_url', route('finance.budgets.revisions'));
+        });
+
+        return $plans;
+    }
+
+    /**
+     * Validate budget allocation sufficiency and hydrate funding attributes from the selected plan.
+     */
+    private function validateBudgetPlanAllocation(int $schoolId, array &$validated, bool $committee, ?int $ignoreExpenseId = null): void
+    {
+        $plan = BudgetPlan::where('school_id', $schoolId)->findOrFail($validated['budget_plan_id']);
+        $realized = (float) Expense::where('school_id', $schoolId)
+            ->where('budget_plan_id', $plan->id)
+            ->whereNotNull('posted_at')
+            ->when($ignoreExpenseId, fn ($q) => $q->whereKeyNot($ignoreExpenseId))
+            ->sum('amount');
+        $remaining = max(0, (float) $plan->amount - $realized);
+        if ((float) $validated['amount'] > $remaining) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'budget_plan_id' => 'Nominal melebihi sisa anggaran. Ajukan revisi anggaran dan tunggu approval kepala sekolah sebelum mencatat pengeluaran.',
+            ]);
+        }
+        if (! $committee) {
+            $validated['source_funding'] = $plan->source_funding;
+            $validated['budget_category_id'] = $plan->budget_category_id;
+            $validated['bos_year'] = $validated['bos_year'] ?? (int) substr($validated['transaction_date'], 0, 4);
+        }
     }
 }

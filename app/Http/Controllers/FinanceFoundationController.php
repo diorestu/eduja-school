@@ -960,10 +960,6 @@ class FinanceFoundationController extends Controller
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
 
-        $billingItems = BillingItem::with(['incomeType', 'academicYear', 'department', 'schoolClass', 'student', 'periods', 'invoices.transactions'])
-            ->where('school_id', $schoolId)
-            ->latest()
-            ->get();
         $incomeTypes = IncomeType::where('school_id', $schoolId)->active()->orderBy('name')->get();
         $academicYears = AcademicYear::where(function ($q) use ($schoolId) {
             $q->where('school_id', $schoolId)->orWhereNull('school_id');
@@ -974,7 +970,7 @@ class FinanceFoundationController extends Controller
         $classes = SchoolClass::where('school_id', $schoolId)->orderBy('name')->get();
         $students = Student::where('school_id', $schoolId)->with('schoolClasses')->orderBy('name')->get();
 
-        // Calculate student arrears for Tunggakan Siswa tab
+        // Calculate student arrears for Tunggakan Siswa tab and refresh late fees before status classification
         $invoices = Invoice::with(['student.schoolClasses', 'transactions', 'invoiceItems'])
             ->ownedBySchool($schoolId)
             ->get();
@@ -982,6 +978,11 @@ class FinanceFoundationController extends Controller
         foreach ($invoices as $invoice) {
             app(\App\Services\BillingPaymentService::class)->refreshCharges($invoice, now());
         }
+
+        $billingItems = BillingItem::with(['incomeType', 'academicYear', 'department', 'schoolClass', 'student', 'periods', 'invoices.transactions'])
+            ->where('school_id', $schoolId)
+            ->latest()
+            ->get();
 
         $arrearsStudents = $students->map(function ($student) use ($invoices) {
             $studentInvoices = $invoices->where('student_id', $student->id);
@@ -1141,7 +1142,7 @@ class FinanceFoundationController extends Controller
             ->with('target_student_count', $count);
     }
 
-    public function updateBilling(\App\Http\Requests\UpdateCommitteeBillingRequest $request, BillingItem $billingItem, SchoolContext $schoolContext): RedirectResponse
+    public function updateBilling(\App\Http\Requests\UpdateCommitteeBillingRequest $request, BillingItem $billingItem, SchoolContext $schoolContext, \App\Services\BillingService $billing): RedirectResponse
     {
         $request->merge(['_billing_action' => 'edit', 'billing_item_id' => $billingItem->id]);
         $schoolId = $this->activeSchoolId($request, $schoolContext);
@@ -1151,6 +1152,16 @@ class FinanceFoundationController extends Controller
 
         if ($billingItem->periods()->exists() && isset($validated['billing_frequency']) && $validated['billing_frequency'] !== $billingItem->billing_frequency) {
             throw \Illuminate\Validation\ValidationException::withMessages(['billing_frequency' => 'Periode tagihan yang sudah terbit tidak dapat diubah. Buat konfigurasi baru.']);
+        }
+        if (($validated['target_type'] ?? 'school') === 'school') {
+            foreach (['target_student_id', 'target_class_id', 'target_department_id', 'target_generation'] as $key) {
+                $validated[$key] = null;
+            }
+        }
+        $candidate = $billingItem->replicate();
+        $candidate->fill($validated);
+        if (! $billing->targetStudents($candidate)->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['target_type' => 'Tidak ada siswa aktif yang sesuai dengan pilihan target.']);
         }
         $billingItem->update($validated);
 
@@ -1390,7 +1401,9 @@ class FinanceFoundationController extends Controller
 
             $bosComponentBreakdown = Expense::where('school_id', $schoolId)
                 ->where('status', 'approved')
-                ->where(fn ($q) => $q->where('source_funding', 'like', 'BOS%')->orWhereIn('source_funding', ['BOP', 'DAK'])->orWhere('category', 'BOS'))
+                ->where(fn ($q) => $q->where('source_funding', 'like', 'BOS%')
+                    ->orWhereIn('source_funding', ['BOP', 'DAK'])
+                    ->orWhereHas('budgetCategory', fn ($bc) => $bc->where('source_funding', 'like', 'BOS%')->orWhereIn('source_funding', ['BOP', 'DAK'])))
                 ->with('budgetCategory')
                 ->get()
                 ->groupBy(fn ($e) => $e->budgetCategory?->name ?? 'Belanja Barang & Jasa')
@@ -1412,7 +1425,7 @@ class FinanceFoundationController extends Controller
                 $rem = max(0, $pagu - $spent);
                 $pct = $pagu > 0 ? round(($spent / $pagu) * 100, 1) : 0;
                 return [
-                    'name' => $plan->name,
+                    'name' => trim($plan->program_name.' / '.$plan->activity_name, ' /'),
                     'component' => $plan->budgetCategory?->name ?? 'Komponen BOS',
                     'source' => $plan->source_funding,
                     'pagu' => $pagu,

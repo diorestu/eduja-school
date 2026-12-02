@@ -100,11 +100,12 @@
         createTaxAmount: 0,
         accountsMap: @js($schoolAccounts->pluck('current_balance', 'id')),
         walletsMap: @js($virtualWallets->pluck('nominal', 'id')),
-        // BOS specific state
+        // BOS & Komite budget plan state
         bosYear: {{ date('Y') }},
         bosSource: 'BOS Reguler',
         bosComponent: 'Belanja barang',
-        bosPlanId: '',
+        bosPlanId: @js((string) old('budget_plan_id', '')),
+        komitePlanId: @js((string) old('budget_plan_id', '')),
         bosPlans: @js($bosBudgets->map(fn ($plan) => [
             'id' => (string) $plan->id,
             'source' => $plan->source_funding,
@@ -113,9 +114,26 @@
             'remaining' => (float) $plan->remaining_amount,
             'revision_url' => $plan->revision_url,
         ])->values()),
+        komitePlans: @js($komiteBudgets->map(fn ($plan) => [
+            'id' => (string) $plan->id,
+            'source' => $plan->source_funding,
+            'budget' => (float) $plan->budget_amount,
+            'realized' => (float) $plan->realized_amount,
+            'remaining' => (float) $plan->remaining_amount,
+            'revision_url' => $plan->revision_url,
+        ])->values()),
         get selectedBosPlan() { return this.bosPlans.find(plan => plan.id === String(this.bosPlanId)) || null; },
-        get bosRemainingBudget() { return this.bosPlans.find(plan => plan.id === String(this.bosPlanId))?.remaining ?? 0; },
+        get bosRemainingBudget() { return this.selectedBosPlan?.remaining ?? 0; },
         get bosProjectedRemaining() { return this.bosRemainingBudget - this.parseNum(this.createAmount); },
+        get selectedKomitePlan() { return this.komitePlans.find(plan => plan.id === String(this.komitePlanId)) || null; },
+        get komiteRemainingBudget() { return this.selectedKomitePlan?.remaining ?? 0; },
+        get komiteProjectedRemaining() { return this.komiteRemainingBudget - this.parseNum(this.createOpAmount); },
+        get isCreateOverBudget() {
+            if (this.expenseCategory === 'BOS') {
+                return Boolean(this.bosPlanId && this.parseNum(this.createAmount) > this.bosRemainingBudget);
+            }
+            return Boolean(this.komitePlanId && this.parseNum(this.createOpAmount) > this.komiteRemainingBudget);
+        },
         parseNum(val) {
             return parseFloat(String(val || '').replace(/\D/g, '')) || 0;
         },
@@ -181,6 +199,19 @@
         get isEditWalletBalanceInsufficient() {
             let amt = this.parseNum(this.editAmount);
             return Boolean(this.editFunding === 'Komite' && this.editVirtualWalletId && amt > this.editSelectedWalletBalance);
+        },
+        get editSelectedPlan() {
+            const list = [...this.bosPlans, ...this.komitePlans];
+            return list.find(plan => plan.id === String(this.editBudgetPlanId)) || null;
+        },
+        get editRemainingBudget() {
+            return this.editSelectedPlan?.remaining ?? 0;
+        },
+        get editProjectedRemaining() {
+            return this.editRemainingBudget - this.parseNum(this.editAmount);
+        },
+        get isEditOverBudget() {
+            return Boolean(this.editBudgetPlanId && this.parseNum(this.editAmount) > this.editRemainingBudget);
         },
         get isEditInsufficient() {
             if (/^(BOS|BOP|DAK)/i.test(this.editFunding)) {
@@ -365,7 +396,7 @@
             </button>
         </div>
 
-        <form method="POST" action="{{ route('bos.belanja.store') }}" enctype="multipart/form-data" @submit="if (isCreateInsufficient) { $event.preventDefault(); return false; } saving = true" :aria-busy="saving" class="space-y-4">
+        <form method="POST" action="{{ route('bos.belanja.store') }}" enctype="multipart/form-data" @submit="if (isCreateInsufficient || isCreateOverBudget) { $event.preventDefault(); return false; } saving = true" :aria-busy="saving" class="space-y-4">
             @csrf
             <input type="hidden" name="_expense_form" value="create">
             <input type="hidden" name="academic_year_id" value="{{ $activeYear?->id }}" />
@@ -398,7 +429,36 @@
                                     <option value="{{ $et->id }}" @selected(old('expense_type_id') == $et->id)>{{ $et->code }} - {{ $et->name }}</option>
                                 @endforeach
                             </select>
+                            @if($komiteExpenseTypes->isEmpty())
+                                <p class="work-muted">Belum ada jenis pengeluaran Komite aktif. <a class="work-link" href="{{ route('finance.expense-types') }}">Tambah data pengeluaran</a>.</p>
+                            @endif
                         </div>
+                    </div>
+
+                    <div class="work-field">
+                        <label for="create-op-plan">Rencana Anggaran Komite <span class="font-normal text-gray-400">(opsional)</span></label>
+                        <select id="create-op-plan" name="budget_plan_id" x-model="komitePlanId">
+                            <option value="">-- Tanpa Rencana Anggaran Komite --</option>
+                            @foreach($komiteBudgets as $plan)
+                                <option value="{{ $plan->id }}">{{ $plan->program_name }} / {{ $plan->activity_name }} — Pagu Rp {{ number_format($plan->budget_amount, 0, ',', '.') }} — Sisa Rp {{ number_format($plan->remaining_amount, 0, ',', '.') }}</option>
+                            @endforeach
+                        </select>
+                        @if($komiteBudgets->isEmpty())
+                            <p class="work-muted">Belum ada anggaran Komite yang disetujui. <a class="work-link" href="{{ route('finance.budgets') }}">Tambah data anggaran</a>.</p>
+                        @endif
+                    </div>
+
+                    <div x-show="selectedKomitePlan" x-cloak class="grid grid-cols-2 gap-3 rounded-lg border border-gray-200 bg-white p-3 text-xs dark:border-gray-700 dark:bg-gray-900 sm:grid-cols-4">
+                        <div><p class="work-muted">Pagu Anggaran</p><p class="font-semibold tabular-nums" x-text="formatRupiah(selectedKomitePlan?.budget)"></p></div>
+                        <div><p class="work-muted">Realisasi</p><p class="font-semibold tabular-nums" x-text="formatRupiah(selectedKomitePlan?.realized)"></p></div>
+                        <div><p class="work-muted">Sisa Anggaran</p><p class="font-semibold tabular-nums" x-text="formatRupiah(selectedKomitePlan?.remaining)"></p></div>
+                        <div><p class="work-muted">Proyeksi Sisa</p><p class="font-semibold tabular-nums" :class="komiteProjectedRemaining < 0 ? 'text-rose-600' : ''" x-text="formatRupiah(komiteProjectedRemaining)"></p></div>
+                    </div>
+
+                    <div x-show="komitePlanId && parseNum(createOpAmount) > komiteRemainingBudget" x-cloak
+                        class="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 text-xs flex items-center gap-2">
+                        <svg class="w-4 h-4 shrink-0 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        <span><strong>Peringatan Anggaran:</strong> Nominal melebihi sisa anggaran Komite. <a class="underline font-semibold" href="{{ route('finance.budgets.revisions') }}">Ajukan revisi anggaran</a> dan tunggu approval kepala sekolah.</span>
                     </div>
 
                     <div class="work-field">
@@ -440,6 +500,12 @@
                                 <option value="{{ $vw->id }}">{{ $vw->name }} (Saldo: Rp {{ number_format($vw->nominal, 0, ',', '.') }})</option>
                             @endforeach
                         </select>
+                    </div>
+
+                    <div x-show="createOpWalletId" x-cloak class="grid grid-cols-1 gap-3 rounded-lg border border-gray-200 bg-white p-3 text-xs dark:border-gray-700 dark:bg-gray-900 sm:grid-cols-3">
+                        <div><p class="work-muted">Saldo Dompet Tersedia</p><p class="font-semibold tabular-nums" x-text="formatRupiah(selectedOpWalletBalance)"></p></div>
+                        <div><p class="work-muted">Nominal Pengeluaran</p><p class="font-semibold tabular-nums" x-text="formatRupiah(parseNum(createOpAmount))"></p></div>
+                        <div><p class="work-muted">Proyeksi Sisa Dompet</p><p class="font-semibold tabular-nums" :class="(selectedOpWalletBalance - parseNum(createOpAmount)) < 0 ? 'text-rose-600' : 'text-emerald-600'" x-text="formatRupiah(selectedOpWalletBalance - parseNum(createOpAmount))"></p></div>
                     </div>
 
                     {{-- Warning Saldo Dompet Virtual Tidak Mencukupi --}}
@@ -515,6 +581,9 @@
                                 <option value="{{ $type->id }}" @selected(old('expense_type_id') == $type->id)>{{ $type->name }} — {{ $type->requires_approval ? 'Perlu approval' : 'Langsung' }}</option>
                             @endforeach
                         </select>
+                        @if($bosExpenseTypes->isEmpty())
+                            <p class="work-muted">Belum ada jenis pengeluaran BOS aktif. <a class="work-link" href="{{ route('finance.expense-types') }}">Tambah data pengeluaran</a>.</p>
+                        @endif
                     </div>
 
                     {{-- Warning jika Anggaran Tidak Cukup (Page 32-33) --}}
@@ -611,9 +680,10 @@
 
             <div class="account-dialog-actions mt-5 pt-3 border-t border-gray-100 dark:border-gray-800">
                 <button type="button" class="work-btn" @click="$refs.createExpenseModal.close()" :disabled="saving">Batal</button>
-                <button type="submit" class="work-btn work-btn-primary disabled:opacity-50 disabled:cursor-not-allowed" :disabled="saving || isCreateInsufficient">
-                    <span x-show="!saving && !isCreateInsufficient">Ajukan Pengeluaran</span>
+                <button type="submit" class="work-btn work-btn-primary disabled:opacity-50 disabled:cursor-not-allowed" :disabled="saving || isCreateInsufficient || isCreateOverBudget">
+                    <span x-show="!saving && !isCreateInsufficient && !isCreateOverBudget">Ajukan Pengeluaran</span>
                     <span x-show="!saving && isCreateInsufficient" x-cloak>Saldo Tidak Mencukupi</span>
+                    <span x-show="!saving && !isCreateInsufficient && isCreateOverBudget" x-cloak>Melebihi Sisa Anggaran</span>
                     <span x-show="saving" x-cloak>Menyimpan…</span>
                 </button>
             </div>
@@ -637,7 +707,7 @@
         <p class="work-muted mb-3" x-text="editingItem?.transaction_number"></p>
         <template x-if="editingItem?.proof_url"><a class="work-btn mb-3" :href="editingItem.proof_url">Unduh bukti transaksi</a></template>
         <p role="status" class="work-notice mb-3" x-show="editingItem?.status_raw !== 'pending'" x-cloak>Pengeluaran sudah diproses dan tidak dapat diubah.</p>
-        <form x-show="editingItem?.status_raw === 'pending'" method="POST" :action="editingItem ? editingItem.update_url : '#'" @submit="if (isEditInsufficient) { $event.preventDefault(); return false; } saving = true" :aria-busy="saving" class="space-y-4">
+        <form x-show="editingItem?.status_raw === 'pending'" method="POST" :action="editingItem ? editingItem.update_url : '#'" @submit="if (isEditInsufficient || isEditOverBudget) { $event.preventDefault(); return false; } saving = true" :aria-busy="saving" class="space-y-4">
             @csrf
             @method('PUT')
 
@@ -657,9 +727,20 @@
                 <select id="edit-bos-plan" name="budget_plan_id" x-model="editBudgetPlanId" :required="/^(BOS|BOP|DAK)/i.test(editFunding)" :disabled="!/^(BOS|BOP|DAK)/i.test(editFunding)">
                     <option value="">Pilih kegiatan anggaran aktif</option>
                     @foreach($bosBudgets as $plan)
-                        <option value="{{ $plan->id }}">{{ $plan->program_name }} / {{ $plan->activity_name }} — {{ $plan->source_funding }}</option>
+                        <option value="{{ $plan->id }}">{{ $plan->program_name }} / {{ $plan->activity_name }} — {{ $plan->source_funding }} — Sisa Rp {{ number_format($plan->remaining_amount, 0, ',', '.') }}</option>
                     @endforeach
                 </select>
+            </div>
+            <div x-show="editSelectedPlan" x-cloak class="grid grid-cols-2 gap-3 rounded-lg border border-gray-200 bg-white p-3 text-xs dark:border-gray-700 dark:bg-gray-900 sm:grid-cols-4">
+                <div><p class="work-muted">Pagu Anggaran</p><p class="font-semibold tabular-nums" x-text="formatRupiah(editSelectedPlan?.budget)"></p></div>
+                <div><p class="work-muted">Realisasi</p><p class="font-semibold tabular-nums" x-text="formatRupiah(editSelectedPlan?.realized)"></p></div>
+                <div><p class="work-muted">Sisa Anggaran</p><p class="font-semibold tabular-nums" x-text="formatRupiah(editSelectedPlan?.remaining)"></p></div>
+                <div><p class="work-muted">Proyeksi Sisa</p><p class="font-semibold tabular-nums" :class="editProjectedRemaining < 0 ? 'text-rose-600' : ''" x-text="formatRupiah(editProjectedRemaining)"></p></div>
+            </div>
+            <div x-show="isEditOverBudget" x-cloak
+                class="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 text-xs flex items-center gap-2">
+                <svg class="w-4 h-4 shrink-0 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                <span><strong>Peringatan Anggaran:</strong> Nominal melebihi sisa anggaran. <a class="underline font-semibold" href="{{ route('finance.budgets.revisions') }}">Ajukan revisi anggaran</a> dan tunggu approval kepala sekolah.</span>
             </div>
             <div class="work-field" x-show="/^(BOS|BOP|DAK)/i.test(editFunding)">
                 <label for="edit-budget-category">Jenis Pengeluaran BOS (Akun Anggaran RKAS) <span class="text-red-500">*</span></label>
@@ -772,9 +853,10 @@
 
             <div class="account-dialog-actions mt-5 pt-3 border-t border-gray-100 dark:border-gray-800">
                 <button type="button" class="work-btn" @click="$refs.editExpenseModal.close()" :disabled="saving">Batal</button>
-                <button type="submit" class="work-btn work-btn-primary disabled:opacity-50 disabled:cursor-not-allowed" :disabled="saving || isEditInsufficient">
-                    <span x-show="!saving && !isEditInsufficient">Simpan Perubahan</span>
+                <button type="submit" class="work-btn work-btn-primary disabled:opacity-50 disabled:cursor-not-allowed" :disabled="saving || isEditInsufficient || isEditOverBudget">
+                    <span x-show="!saving && !isEditInsufficient && !isEditOverBudget">Simpan Perubahan</span>
                     <span x-show="!saving && isEditInsufficient" x-cloak>Saldo Tidak Mencukupi</span>
+                    <span x-show="!saving && !isEditInsufficient && isEditOverBudget" x-cloak>Melebihi Sisa Anggaran</span>
                     <span x-show="saving" x-cloak>Menyimpan…</span>
                 </button>
             </div>

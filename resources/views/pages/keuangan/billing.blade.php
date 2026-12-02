@@ -115,14 +115,6 @@
         detailStatusFilter: '',
         detailClassFilter: '',
         detailSearchQuery: '',
-        
-        // Filter List Tagihan
-        filterYear: '',
-        filterStatus: '',
-        searchBillQuery: '',
-        billPage: 1,
-        billPageSize: 10,
-        billSort: 'name',
 
         // Flow Tunggakan Siswa State
         arrearsView: 'list', // list | detail
@@ -163,10 +155,6 @@
         isSmk: @js($isSmk),
         totalActiveStudents: {{ $targetStudents->count() }},
         init() {
-            this.$watch('filterYear', () => this.billPage = 1);
-            this.$watch('filterStatus', () => this.billPage = 1);
-            this.$watch('searchBillQuery', () => this.billPage = 1);
-            this.$watch('billSort', () => this.billPage = 1);
             if (@js($errors->any() && old('_billing_action') === 'payment')) {
                 this.openPayByInvoice(@js(old('invoice_id')));
                 this.payAmount = @js(old('amount_paid', ''));
@@ -380,7 +368,7 @@
         },
 
         viewBillingDetail(item) {
-            const fullDetail = this.billingDetails.find(b => b.id === item.id) || item;
+            const fullDetail = this.billingDetails.find(b => b.id === item.id || b.billing_item_id === item.id) || item;
             this.selectedBilling = fullDetail;
             this.billingView = 'detail';
             this.detailStatusFilter = '';
@@ -393,21 +381,29 @@
             this.selectedBilling = null;
         },
 
+        formatMoneyInput(val) {
+            if (val === '' || val === null || val === undefined) return '';
+            const num = Math.round(Number(val) || 0);
+            if (!num) return '';
+            return window.formatCurrency ? window.formatCurrency(String(num)) : String(num);
+        },
+
         openEdit(row, values = null) {
             this.wizardMode = 'edit';
             this.editingItem = row;
-            this.newBill = values || {
+            this.editStatus = row.status_raw === 'active' ? 'active' : 'nonaktif';
+            this.newBill = values ? { ...values } : {
                 income_type_id: String(row.income_type_id || ''),
                 income_type_name: row.income_type_name || '',
                 academic_year_id: String(row.academic_year_id || ''),
                 academic_year_name: row.academic_year_name || '',
                 name: row.name || '',
-                amount: row.amount || '',
+                amount: this.formatMoneyInput(row.amount),
                 allow_installment: row.allow_installment ? 'ya' : 'tidak',
-                minimum_installment: row.minimum_installment || '',
+                minimum_installment: row.allow_installment ? this.formatMoneyInput(row.minimum_installment) : '',
                 has_late_fee: row.has_late_fee ? 'ya' : 'tidak',
-                late_fee_per_day: row.late_fee_per_day || '',
-                late_fee_maximum: row.late_fee_maximum || '',
+                late_fee_per_day: row.has_late_fee ? this.formatMoneyInput(row.late_fee_per_day) : '',
+                late_fee_maximum: row.has_late_fee ? this.formatMoneyInput(row.late_fee_maximum) : '',
                 billing_frequency: row.billing_frequency || 'Bulanan',
                 billing_day: row.billing_day || 5,
                 due_day: row.due_day || 25,
@@ -468,27 +464,6 @@
             return labels.join(', ') || 'Seluruh siswa aktif';
         },
 
-        filteredBillingRows() {
-            let list = this.billingDetails;
-            if (this.filterYear) {
-                list = list.filter(item => item.academic_year_name.includes(this.filterYear));
-            }
-            if (this.filterStatus) {
-                list = list.filter(item => (item.status || 'active') === this.filterStatus);
-            }
-            if (this.searchBillQuery.trim()) {
-                const q = this.searchBillQuery.toLowerCase();
-                list = list.filter(item => item.name.toLowerCase().includes(q) || item.income_type_name.toLowerCase().includes(q));
-            }
-            return [...list].sort((a,b) => this.billSort === 'amount' ? a.amount - b.amount : String(a[this.billSort] || '').localeCompare(String(b[this.billSort] || ''), 'id'));
-        },
-
-        pagedBillingRows() {
-            const rows = this.filteredBillingRows();
-            const page = Math.min(this.billPage, Math.max(1, Math.ceil(rows.length / this.billPageSize)));
-            return rows.slice((page - 1) * this.billPageSize, page * this.billPageSize);
-        },
-
         filteredDetailStudents() {
             if (!this.selectedBilling || !this.selectedBilling.students) return [];
             let list = this.selectedBilling.students;
@@ -544,139 +519,6 @@
                     </button>
                 </div>
             </div>
-
-                @if(false)
-                {{-- Legacy list controls retained temporarily outside rendered output. --}}
-                {{-- FILTERS --}}
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
-                    <div>
-                        <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">Tahun Ajaran</label>
-                        <select x-model="filterYear"
-                            class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-hidden focus:ring-1 focus:ring-brand-500">
-                            <option value="">Semua Tahun Ajaran</option>
-                            @foreach($academicYears as $ay)
-                                <option value="{{ $ay->year }}">{{ $ay->year }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div>
-                        <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">Status</label>
-                        <select x-model="filterStatus"
-                            class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-hidden focus:ring-1 focus:ring-brand-500">
-                            <option value="">Semua Status</option>
-                            <option value="active">Active</option>
-                            <option value="deactive">Deactive</option>
-                        </select>
-                    </div>
-
-                    <div>
-                        <label class="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-1">Pencarian</label>
-                        <div class="relative">
-                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                            </span>
-                            <input type="text" x-model="searchBillQuery" placeholder="Cari nama tagihan..."
-                                class="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-hidden focus:ring-1 focus:ring-brand-500">
-                        </div>
-                    </div>
-                </div>
-
-            <div class="flex flex-wrap items-center gap-3 text-xs text-gray-700 dark:text-gray-300">
-                <label for="bill-sort">Urutkan</label>
-                <select id="bill-sort" x-model="billSort" class="rounded-lg border border-gray-300 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-800">
-                    <option value="name">Nama tagihan</option><option value="amount">Nominal terkecil</option><option value="period_date">Periode terlama</option>
-                </select>
-                <span x-text="filteredBillingRows().length + ' periode tagihan'"></span>
-            </div>
-            {{-- TABLE TAGIHAN KOMITE (SECTION CLASS DATA-TABLE) --}}
-            <section class="data-table rounded-xl border border-gray-200 bg-white shadow-xs dark:border-gray-800 dark:bg-gray-900 overflow-hidden" aria-label="Daftar Tagihan Komite">
-                <div class="overflow-x-auto">
-                    <table class="w-full text-left text-xs text-gray-700 dark:text-gray-300">
-                        <thead class="bg-gray-50/75 dark:bg-gray-800/60 text-[11px] font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider border-b border-gray-200 dark:border-gray-800">
-                            <tr>
-                                <th class="py-3 px-4 w-12 text-center">No</th>
-                                <th class="py-3 px-4">Jenis Tagihan</th>
-                                <th class="py-3 px-4 w-28">Tahun Ajaran</th>
-                                <th class="py-3 px-4 w-36">Nominal</th>
-                                <th class="py-3 px-4 w-28">Periode</th>
-                                <th class="py-3 px-4 w-28 text-center">Status</th>
-                                <th class="py-3 px-4 w-32 text-center">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-200 dark:divide-gray-800">
-                            <template x-for="(item, index) in pagedBillingRows()" :key="item.id">
-                                <tr class="hover:bg-gray-50/70 dark:hover:bg-gray-800/30 transition-colors">
-                                    <td class="py-3 px-4 text-center text-gray-500" x-text="(billPage - 1) * billPageSize + index + 1"></td>
-                                    <td class="py-3 px-4">
-                                        <button type="button" @click="viewBillingDetail(item)"
-                                            class="font-semibold text-gray-900 dark:text-white hover:text-brand-600 text-left flex flex-col">
-                                            <span x-text="item.name"></span>
-                                            <span class="text-[11px] text-gray-400 font-normal" x-text="item.income_type_name"></span>
-                                            <span x-show="item.configuration_status !== 'active'" class="text-[11px] text-gray-500">Penerbitan nonaktif</span>
-                                        </button>
-                                    </td>
-                                    <td class="py-3 px-4 text-gray-600 dark:text-gray-300" x-text="item.academic_year_name"></td>
-                                    <td class="py-3 px-4 font-semibold text-gray-900 dark:text-white tabular-nums" x-text="formatRupiah(item.amount)"></td>
-                                    <td class="py-3 px-4"><span x-text="item.period_label"></span><span class="block text-gray-500" x-text="'Deadline ' + item.due_date"></span></td>
-                                    <td class="py-3 px-4 text-center">
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium"
-                                            :class="item.status === 'active' || item.status === 'Aktif' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'"
-                                            x-text="item.status === 'active' ? 'Active' : 'Deactive'"></span>
-                                    </td>
-                                    <td class="py-3 px-4 text-center">
-                                        <div class="flex items-center justify-center gap-1.5">
-                                            <button type="button" @click="viewBillingDetail(item)"
-                                                class="p-1 rounded-md text-brand-600 hover:text-brand-800 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-950/50 transition-colors"
-                                                title="Lihat status tagihan di murid">
-                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                                            </button>
-
-                                            <button type="button" @click="openEdit(item)"
-                                                class="p-1 rounded-md text-gray-500 hover:text-gray-800 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 transition-colors"
-                                                title="Ubah tagihan">
-                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-                                            </button>
-
-                                            <form method="POST" :action="item.delete_url" onsubmit="return confirm('Hapus konfigurasi yang belum diterbitkan?')">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit"
-                                                    class="p-1 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50 transition-colors"
-                                                    title="Hapus tagihan">
-                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                                                </button>
-                                            </form>
-                                        </div>
-                                    </td>
-                                </tr>
-                            </template>
-
-                            <template x-if="filteredBillingRows().length === 0">
-                                <tr>
-                                    <td colspan="7" class="py-8 text-center text-xs text-gray-500 dark:text-gray-400">
-                                        Belum ada tagihan komite yang sesuai filter.
-                                    </td>
-                                </tr>
-                            </template>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div class="p-3.5 bg-gray-50/60 dark:bg-gray-800/40 border-t border-gray-200 dark:border-gray-800 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-                    <div class="flex items-center gap-2 text-sky-700 dark:text-sky-400">
-                        <svg class="w-4 h-4 shrink-0 text-sky-600" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/></svg>
-                        <span>Pilih <strong>"Buat Tagihan Baru"</strong> untuk membuat tagihan komite baru.</span>
-                    </div>
-                    <span x-text="filteredBillingRows().length ? 'Menampilkan ' + ((billPage - 1) * billPageSize + 1) + '–' + Math.min(billPage * billPageSize, filteredBillingRows().length) + ' dari ' + filteredBillingRows().length : '0 data'"></span>
-                </div>
-            </section>
-            <div class="flex items-center justify-between gap-3 text-xs">
-                <button type="button" class="work-btn" @click="billPage--" :disabled="billPage <= 1">Sebelumnya</button>
-                <span x-text="'Halaman ' + billPage + ' dari ' + Math.max(1, Math.ceil(filteredBillingRows().length / billPageSize))"></span>
-                <button type="button" class="work-btn" @click="billPage++" :disabled="billPage >= Math.ceil(filteredBillingRows().length / billPageSize)">Berikutnya</button>
-            </div>
-            @endif
 
             <x-common.data-table
                 :rows="$billingRows"
@@ -873,8 +715,13 @@
 
         <form x-ref="wizardForm" method="POST" :action="wizardMode === 'edit' ? editingItem.update_url : @js(route('finance.billing.store'))" class="my-4 space-y-4 text-xs">
             @csrf
-            <template x-if="wizardMode === 'edit'"><input type="hidden" name="_method" value="PUT"></template>
-            <template x-if="wizardMode === 'edit'"><input type="hidden" name="status" :value="editingItem?.status_raw === 'active' ? 'active' : 'nonaktif'"></template>
+            <template x-if="wizardMode === 'edit'">
+                <div>
+                    <input type="hidden" name="_method" value="PUT">
+                    <input type="hidden" name="_billing_action" value="edit">
+                    <input type="hidden" name="billing_item_id" :value="editingItem?.id">
+                </div>
+            </template>
             <div x-show="Object.keys(formErrors).length" role="alert" class="rounded-lg border border-red-200 p-3 text-red-700 dark:text-red-300">
                 <template x-for="(messages, field) in formErrors" :key="field"><p x-text="Array.isArray(messages) ? messages[0] : messages"></p></template>
             </div>
@@ -1045,6 +892,15 @@
                             <input id="wizard-due" name="due_date" type="date" x-model="newBill.due_date"
                                 class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-1.5 text-xs">
                         </div>
+                    </div>
+                    <div class="work-field" x-show="wizardMode === 'edit'" x-cloak>
+                        <label for="wizard-status" class="block font-medium text-gray-700 dark:text-gray-300 mb-1">Status Penerbitan</label>
+                        <select id="wizard-status" name="status" x-model="editStatus" :disabled="wizardMode !== 'edit'"
+                            class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-1.5 text-xs text-gray-900 dark:text-white">
+                            <option value="active">Aktif</option>
+                            <option value="nonaktif">Nonaktif</option>
+                        </select>
+                        <p class="text-[10px] text-gray-400 mt-0.5">Nonaktif menghentikan penerbitan periode berikutnya; piutang lama tetap tercatat.</p>
                     </div>
                 </div>
 
@@ -1220,72 +1076,7 @@
         </div>
     </dialog>
 
-    {{-- MODAL UBAH ITEM TAGIHAN --}}
+    {{-- MODAL PEMBAYARAN KOMITE --}}
     @include('pages.keuangan.committee-payment')
-    @if(false)
-    <dialog x-ref="editBillingModal" class="account-dialog work" aria-labelledby="edit-billing-modal-title"
-        @close="saving = false" @cancel="if (saving) $event.preventDefault()"
-        @click="const bounds = $el.getBoundingClientRect(); if (!saving && ($event.clientX < bounds.left || $event.clientX > bounds.right || $event.clientY < bounds.top || $event.clientY > bounds.bottom)) $el.close()">
-        <div class="account-dialog-head">
-            <div class="min-w-0">
-                <h2 id="edit-billing-modal-title" class="text-base font-semibold text-gray-900 dark:text-white">Ubah Tagihan</h2>
-                <p class="work-muted text-xs mt-0.5">Nominal baru berlaku untuk periode berikutnya. Nonaktif menghentikan penerbitan baru; piutang tetap tercatat.</p>
-            </div>
-            <button type="button" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors p-1 rounded-md" @click="$refs.editBillingModal.close()" :disabled="saving" aria-label="Tutup form">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>
-        </div>
-
-        <form method="POST" :action="editingItem ? editingItem.update_url : ''" @submit="saving = true" :aria-busy="saving" class="space-y-3.5 my-3 text-xs">
-            @csrf
-            @method('PUT')
-            @if($errors->any() && old('_billing_action') === 'edit')
-                <div role="alert" class="text-red-700 dark:text-red-300">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>
-            @endif
-
-            <div class="work-field">
-                <label for="edit-name" class="block font-medium text-gray-700 dark:text-gray-300 mb-1">Nama Tagihan <span class="text-red-500">*</span></label>
-                <input id="edit-name" name="name" x-model="editName" type="text" maxlength="160" required
-                    class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-1.5 text-xs text-gray-900 dark:text-white">
-            </div>
-
-            <div class="work-field">
-                <label for="edit-amount" class="block font-medium text-gray-700 dark:text-gray-300 mb-1">Nominal <span class="text-red-500">*</span></label>
-                <div class="relative flex items-center">
-                    <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-xs font-semibold text-gray-500 pointer-events-none select-none z-10">Rp</span>
-                    <input id="edit-amount" name="amount" x-model="editAmount" type="text" inputmode="numeric" data-mask="currency" required placeholder="0"
-                        class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 pr-3 !pl-11 py-1.5 text-xs text-gray-900 dark:text-white tabular-nums mask-currency" style="padding-left: 2.75rem !important;">
-                </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3">
-                <div class="work-field">
-                    <label for="edit-freq" class="block font-medium text-gray-700 dark:text-gray-300 mb-1">Periode</label>
-                    <select id="edit-freq" name="billing_frequency" x-model="editFrequency"
-                        class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-1.5 text-xs text-gray-900 dark:text-white">
-                        <option value="Bulanan">Bulanan</option>
-                        <option value="Sekali">Sekali</option>
-                    </select>
-                </div>
-                <div class="work-field">
-                    <label for="edit-status" class="block font-medium text-gray-700 dark:text-gray-300 mb-1">Status</label>
-                    <select id="edit-status" name="status" x-model="editStatus"
-                        class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-1.5 text-xs text-gray-900 dark:text-white">
-                        <option value="active">Aktif</option>
-                        <option value="nonaktif">Nonaktif</option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="account-dialog-actions mt-4 pt-3 border-t border-gray-100 dark:border-gray-800 flex justify-end gap-2">
-                <button type="button" class="work-btn" @click="$refs.editBillingModal.close()" :disabled="saving">Batal</button>
-                <button type="submit" class="work-btn work-btn-primary" :disabled="saving">
-                    <span x-show="!saving">Simpan Perubahan</span>
-                    <span x-show="saving" x-cloak>Menyimpan…</span>
-                </button>
-            </div>
-        </form>
-    </dialog>
-    @endif
 </div>
 @endsection

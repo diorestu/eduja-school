@@ -10,11 +10,14 @@ it('creates a pending approval when bendahara records an expense', function () {
     $bendahara = User::factory()->create(['role' => 'bendahara']);
     $school = DB::table('schools')->insertGetId(['name' => 'Sekolah Approval', 'level' => 'sma', 'ownership' => 'swasta', 'created_at' => now(), 'updated_at' => now()]);
     $year = DB::table('academic_years')->insertGetId(['school_id' => $school, 'year' => '2026/2027', 'semester' => 'Ganjil', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+    $budgetYearId = DB::table('budget_years')->insertGetId(['school_id' => $school, 'name' => '2026', 'start_date' => now()->startOfYear()->toDateString(), 'end_date' => now()->endOfYear()->toDateString(), 'status' => 'active', 'created_at' => now(), 'updated_at' => now()]);
+    $budgetCategoryId = DB::table('budget_categories')->insertGetId(['school_id' => $school, 'code' => 'REG-01', 'name' => 'Belanja barang', 'source_funding' => 'BOS Reguler', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+    $budgetPlanId = DB::table('budget_plans')->insertGetId(['school_id' => $school, 'budget_year_id' => $budgetYearId, 'budget_category_id' => $budgetCategoryId, 'source_funding' => 'BOS Reguler', 'program_name' => 'Operasional', 'activity_name' => 'ATK', 'amount' => 500000, 'status' => 'approved', 'created_at' => now(), 'updated_at' => now()]);
     DB::table('school_user_roles')->insert(['user_id' => $bendahara->id, 'school_id' => $school, 'role' => 'bendahara', 'created_at' => now(), 'updated_at' => now()]);
 
     $this->actingAs($bendahara)->withSession(['active_school_id' => $school])->post('/bos/belanja', [
-        'academic_year_id' => $year, 'expense_name' => 'ATK', 'amount' => 100000,
-        'transaction_date' => now()->toDateString(), 'source_funding' => 'BOS', 'payment_method' => 'Tunai',
+        'academic_year_id' => $year, 'budget_plan_id' => $budgetPlanId, 'expense_name' => 'ATK', 'amount' => 100000,
+        'transaction_date' => now()->toDateString(), 'source_funding' => 'BOS Reguler', 'payment_method' => 'Tunai',
     ])->assertRedirect();
 
     $expense = DB::table('expenses')->where('school_id', $school)->first();
