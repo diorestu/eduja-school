@@ -105,8 +105,17 @@
         bosSource: 'BOS Reguler',
         bosComponent: 'Belanja barang',
         bosPlanId: '',
-        bosPlans: @js($bosBudgets->map(fn ($plan) => ['id' => (string) $plan->id, 'source' => $plan->source_funding, 'remaining' => (float) $plan->remaining_amount])->values()),
+        bosPlans: @js($bosBudgets->map(fn ($plan) => [
+            'id' => (string) $plan->id,
+            'source' => $plan->source_funding,
+            'budget' => (float) $plan->budget_amount,
+            'realized' => (float) $plan->realized_amount,
+            'remaining' => (float) $plan->remaining_amount,
+            'revision_url' => $plan->revision_url,
+        ])->values()),
+        get selectedBosPlan() { return this.bosPlans.find(plan => plan.id === String(this.bosPlanId)) || null; },
         get bosRemainingBudget() { return this.bosPlans.find(plan => plan.id === String(this.bosPlanId))?.remaining ?? 0; },
+        get bosProjectedRemaining() { return this.bosRemainingBudget - this.parseNum(this.createAmount); },
         parseNum(val) {
             return parseFloat(String(val || '').replace(/\D/g, '')) || 0;
         },
@@ -486,6 +495,16 @@
                                 <option value="{{ $plan->id }}">{{ $plan->program_name }} / {{ $plan->activity_name }} — {{ $plan->source_funding }} — Sisa Rp {{ number_format($plan->remaining_amount, 0, ',', '.') }}</option>
                             @endforeach
                         </select>
+                        @if($bosBudgets->isEmpty())
+                            <p class="work-muted">Belum ada anggaran BOS yang disetujui. <a class="work-link" href="{{ route('finance.budgets') }}">Tambah data anggaran</a>.</p>
+                        @endif
+                    </div>
+
+                    <div x-show="selectedBosPlan" x-cloak class="grid grid-cols-2 gap-3 rounded-lg border border-gray-200 bg-white p-3 text-xs dark:border-gray-700 dark:bg-gray-900 sm:grid-cols-4">
+                        <div><p class="work-muted">Pagu Anggaran</p><p class="font-semibold tabular-nums" x-text="formatRupiah(selectedBosPlan?.budget)"></p></div>
+                        <div><p class="work-muted">Realisasi</p><p class="font-semibold tabular-nums" x-text="formatRupiah(selectedBosPlan?.realized)"></p></div>
+                        <div><p class="work-muted">Sisa Anggaran</p><p class="font-semibold tabular-nums" x-text="formatRupiah(selectedBosPlan?.remaining)"></p></div>
+                        <div><p class="work-muted">Proyeksi Sisa</p><p class="font-semibold tabular-nums" :class="bosProjectedRemaining < 0 ? 'text-rose-600' : ''" x-text="formatRupiah(bosProjectedRemaining)"></p></div>
                     </div>
 
                     <div class="work-field">
@@ -502,7 +521,7 @@
                     <div x-show="parseNum(createAmount) > bosRemainingBudget" x-cloak
                         class="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 text-xs flex items-center gap-2">
                         <svg class="w-4 h-4 shrink-0 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                        <span><strong>Peringatan Anggaran:</strong> Sisa anggaran BOS komponen ini tidak mencukupi (Sisa: <span x-text="formatRupiah(bosRemainingBudget)"></span>).</span>
+                        <span><strong>Peringatan Anggaran:</strong> Nominal melebihi sisa anggaran. <a class="underline font-semibold" href="{{ route('finance.budgets.revisions') }}">Ajukan revisi anggaran</a> dan tunggu approval kepala sekolah.</span>
                     </div>
 
                     <div class="work-field">

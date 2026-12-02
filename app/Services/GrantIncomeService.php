@@ -38,7 +38,7 @@ class GrantIncomeService
 
     public function types(int $schoolId)
     {
-        return IncomeType::where('school_id', $schoolId)->whereRaw('LOWER(category) = ?', [$this->category])->orderBy('name');
+        return IncomeType::where('school_id', $schoolId)->active()->whereRaw('LOWER(category) = ?', [$this->category])->orderBy('name');
     }
 
     public function accounts(int $schoolId, string $method)

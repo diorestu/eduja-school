@@ -230,3 +230,96 @@ it('refuses a committee receipt without an active destination account', function
     $this->post(route('spp.transaksi.pay', $invoice->id), ['amount_paid' => 100000, 'payment_method' => 'Tunai', 'payment_date' => '2026-10-11'])->assertSessionHasErrors('account_id');
     expect(DB::table('transactions')->count())->toBe(0)->and($invoice->fresh()->remaining_amount)->toEqual(300000);
 });
+
+it('shows billing payment health in the shared table without extra filter and sort controls', function () {
+    [$school, $year, $income] = committeeFixture();
+    Carbon::setTestNow('2026-10-11');
+    app(BillingService::class)->create($school, committeeAttributes($year, $income));
+    committeeLogin($this, $school);
+
+    $this->get(route('finance.billing'))->assertOk()
+        ->assertSee('Belum Bayar')
+        ->assertSee('Daftar Tagihan Komite')
+        ->assertDontSee('id="bill-sort"', false)
+        ->assertDontSee('x-model="filterYear"', false);
+
+    Carbon::setTestNow('2026-10-26');
+    $this->get(route('finance.billing'))->assertOk()->assertSee('Menunggak');
+
+    Invoice::first()->update(['status' => 'Lunas']);
+    $this->get(route('finance.billing'))->assertOk()->assertSee('Lunas');
+});
+
+it('uses the create wizard field contract when editing a billing configuration', function () {
+    [$school, $year, $income] = committeeFixture();
+    Carbon::setTestNow('2026-10-11');
+    $bill = app(BillingService::class)->create($school, committeeAttributes($year, $income));
+    committeeLogin($this, $school);
+
+    $response = $this->get(route('finance.billing'))->assertOk();
+    foreach (['income_type_id', 'academic_year_id', 'amount', 'allow_installment', 'minimum_installment', 'has_late_fee', 'late_fee_per_day', 'late_fee_maximum', 'billing_frequency', 'billing_day', 'due_day', 'start_date', 'due_date', 'target_type', 'target_department_id', 'target_generation', 'target_class_id', 'target_student_id'] as $field) {
+        $response->assertSee("name=\"{$field}\"", false);
+    }
+    $response->assertSee('editingItem.update_url', false)->assertSee("name=\"_method\"", false);
+});
+
+it('updates the same billing fields accepted by the create wizard', function () {
+    [$school, $year, $income, $student] = committeeFixture();
+    Carbon::setTestNow('2026-10-01');
+    $bill = BillingItem::create([...committeeAttributes($year, $income), 'school_id' => $school, 'status' => 'active']);
+    committeeLogin($this, $school);
+
+    $payload = [
+        ...committeeAttributes($year, $income),
+        'name' => 'Komite Diperbarui',
+        'amount' => 400000,
+        'minimum_installment' => 150000,
+        'late_fee_per_day' => 7500,
+        'late_fee_maximum' => 30000,
+        'billing_day' => 10,
+        'due_day' => 28,
+        'target_type' => 'pilihan',
+        'target_student_id' => $student->id,
+        'status' => 'active',
+    ];
+
+    $this->put(route('finance.billing.update', $bill), $payload)->assertSessionHasNoErrors();
+    $bill->refresh();
+    expect($bill->name)->toBe('Komite Diperbarui')
+        ->and($bill->amount)->toBe('400000.00')
+        ->and($bill->minimum_installment)->toBe('150000.00')
+        ->and($bill->late_fee_per_day)->toBe('7500.00')
+        ->and($bill->late_fee_maximum)->toBe('30000.00')
+        ->and($bill->billing_day)->toBe(10)
+        ->and($bill->due_day)->toBe(28)
+        ->and($bill->target_type)->toBe('pilihan')
+        ->and($bill->target_student_id)->toBe($student->id);
+});
+
+it('returns update validation errors to the edit wizard context', function () {
+    [$school, $year, $income] = committeeFixture();
+    $bill = BillingItem::create([...committeeAttributes($year, $income), 'school_id' => $school, 'status' => 'active']);
+    committeeLogin($this, $school);
+
+    $this->from(route('finance.billing'))->put(route('finance.billing.update', $bill), [
+        ...committeeAttributes($year, $income),
+        'amount' => 0,
+        'status' => 'active',
+    ])->assertSessionHasErrors('amount')
+        ->assertSessionHasInput('_billing_action', 'edit')
+        ->assertSessionHasInput('billing_item_id', $bill->id);
+});
+
+it('rejects an edited billing target that no longer resolves to an active student', function () {
+    [$school, $year, $income, $student] = committeeFixture();
+    $bill = BillingItem::create([...committeeAttributes($year, $income), 'school_id' => $school, 'status' => 'active']);
+    $student->update(['is_active' => false]);
+    committeeLogin($this, $school);
+
+    $this->put(route('finance.billing.update', $bill), [
+        ...committeeAttributes($year, $income),
+        'target_type' => 'pilihan',
+        'target_student_id' => $student->id,
+        'status' => 'active',
+    ])->assertSessionHasErrors('target_type');
+});

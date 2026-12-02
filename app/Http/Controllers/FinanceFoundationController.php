@@ -9,6 +9,7 @@ use App\Models\BookClosing;
 use App\Models\BudgetPlan;
 use App\Models\BudgetPlanRevision;
 use App\Models\BudgetYear;
+use App\Models\BudgetCategory;
 use App\Models\Department;
 use App\Models\Expense;
 use App\Models\ExpenseType;
@@ -313,12 +314,8 @@ class FinanceFoundationController extends Controller
             ->latest()
             ->get();
 
-        $count = ExpenseType::where('school_id', $schoolId)->count();
-        $codeNumber = $count + 1;
-        do {
-            $nextCode = 'JPK-'.str_pad((string) $codeNumber, 4, '0', STR_PAD_LEFT);
-            $codeNumber++;
-        } while (ExpenseType::where('school_id', $schoolId)->where('code', $nextCode)->exists());
+        $nextCode = $this->nextExpenseTypeCode($schoolId, 'Komite');
+        $nextBosCode = $this->nextExpenseTypeCode($schoolId, 'BOS Reguler');
 
         $totalCount = $expenseTypes->count();
         $komiteCount = $expenseTypes->filter(fn ($e) => strtolower($e->source_funding ?? '') === 'komite')->count();
@@ -332,16 +329,27 @@ class FinanceFoundationController extends Controller
             ['label' => 'Perlu Approval', 'value' => (string) $approvalCount],
         ];
 
-        $sourceFundings = ['Komite', 'BOS Reguler', 'BOS Kinerja', 'BOP', 'DAK', 'Lainnya'];
-        $bosComponents = ['Belanja pegawai', 'Belanja barang', 'Belanja modal', 'Pembelajaran', 'Pemeliharaan', 'Lainnya'];
+        $sourceFundings = ['Komite', 'BOS Reguler', 'BOS Afirmasi', 'BOS Kinerja'];
+        $bosComponentsBySource = BudgetCategory::where('school_id', $schoolId)
+            ->where('is_active', true)
+            ->whereIn('source_funding', array_slice($sourceFundings, 1))
+            ->orderBy('name')
+            ->get()
+            ->groupBy('source_funding')
+            ->map(fn ($components) => $components->pluck('name')->unique()->values()->all())
+            ->all();
+        foreach (array_slice($sourceFundings, 1) as $source) {
+            $bosComponentsBySource[$source] ??= [];
+        }
 
         return view('pages.keuangan.expense-types', [
             'title' => 'Jenis Pengeluaran',
             'expenseTypes' => $expenseTypes,
             'nextCode' => $nextCode,
+            'nextBosCode' => $nextBosCode,
             'metrics' => $metrics,
             'sourceFundings' => $sourceFundings,
-            'bosComponents' => $bosComponents,
+            'bosComponentsBySource' => $bosComponentsBySource,
         ]);
     }
 
@@ -507,26 +515,33 @@ class FinanceFoundationController extends Controller
             ->with('success', 'Data jenis pemasukan berhasil diperbarui.');
     }
 
-    public function destroyIncomeType(IncomeType $incomeType, SchoolContext $schoolContext): RedirectResponse
+    public function setIncomeTypeStatus(Request $request, IncomeType $incomeType, SchoolContext $schoolContext): RedirectResponse
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
         if ((int) $incomeType->school_id !== (int) $schoolId) {
             abort(403, 'Aksi tidak diizinkan untuk sekolah ini.');
         }
 
-        $incomeType->delete();
+        $validated = $request->validate(['is_active' => ['required', 'boolean']]);
+        $incomeType->update(['is_active' => (bool) $validated['is_active']]);
 
-        return redirect()->route('finance.income-types')->with('success', 'Jenis pemasukan berhasil dihapus.');
+        return redirect()->route('finance.income-types')->with('success', $incomeType->is_active
+            ? 'Jenis pemasukan berhasil diaktifkan.'
+            : 'Jenis pemasukan berhasil dinonaktifkan.');
     }
 
     public function storeExpenseType(Request $request, SchoolContext $schoolContext, FinanceService $finance): RedirectResponse
     {
         $schoolId = $this->activeSchoolId($request, $schoolContext);
+        $sourceFundings = ['Komite', 'BOS Reguler', 'BOS Afirmasi', 'BOS Kinerja'];
+        $isBos = str_starts_with((string) $request->input('source_funding'), 'BOS ');
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
-            'code' => ['nullable', 'string', 'max:40'],
-            'source_funding' => ['required', 'string', 'max:50'],
-            'bos_component' => ['nullable', 'string', 'max:100'],
+            'source_funding' => ['required', Rule::in($sourceFundings)],
+            'bos_component' => [Rule::requiredIf($isBos), 'nullable', 'string', 'max:100', Rule::exists('budget_categories', 'name')->where(fn ($query) => $query
+                ->where('school_id', $schoolId)
+                ->where('source_funding', $request->input('source_funding'))
+                ->where('is_active', true))],
             'requires_approval' => ['nullable', 'boolean'],
             'supporting_document' => ['nullable', 'file', 'mimes:pdf', 'max:10240'],
         ], [
@@ -534,15 +549,8 @@ class FinanceFoundationController extends Controller
             'source_funding.required' => 'Sumber dana harus dipilih.',
         ]);
 
-        if (empty($validated['code'])) {
-            $count = ExpenseType::where('school_id', $schoolId)->count();
-            $codeNumber = $count + 1;
-            do {
-                $nextCode = 'JPK-'.str_pad((string) $codeNumber, 4, '0', STR_PAD_LEFT);
-                $codeNumber++;
-            } while (ExpenseType::where('school_id', $schoolId)->where('code', $nextCode)->exists());
-            $validated['code'] = $nextCode;
-        }
+        $validated['code'] = $this->nextExpenseTypeCode($schoolId, $validated['source_funding']);
+        $validated['bos_component'] = $isBos ? $validated['bos_component'] : null;
 
         if ($request->hasFile('supporting_document')) {
             $validated['supporting_document_path'] = $request->file('supporting_document')->store('expense-types-docs', 'public');
@@ -558,11 +566,16 @@ class FinanceFoundationController extends Controller
         $schoolId = $this->activeSchoolId($request, $schoolContext);
         abort_unless((int) $expenseType->school_id === $schoolId, 404);
 
+        $sourceFundings = ['Komite', 'BOS Reguler', 'BOS Afirmasi', 'BOS Kinerja'];
+        $isBos = str_starts_with((string) $request->input('source_funding'), 'BOS ');
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'code' => ['nullable', 'string', 'max:40'],
-            'source_funding' => ['required', 'string', 'max:50'],
-            'bos_component' => ['nullable', 'string', 'max:100'],
+            'source_funding' => ['required', Rule::in($sourceFundings)],
+            'bos_component' => [Rule::requiredIf($isBos), 'nullable', 'string', 'max:100', Rule::exists('budget_categories', 'name')->where(fn ($query) => $query
+                ->where('school_id', $schoolId)
+                ->where('source_funding', $request->input('source_funding'))
+                ->where('is_active', true))],
             'requires_approval' => ['nullable', 'boolean'],
             'supporting_document' => ['nullable', 'file', 'mimes:pdf', 'max:10240'],
         ], [
@@ -575,20 +588,24 @@ class FinanceFoundationController extends Controller
         }
 
         $validated['requires_approval'] = (bool) ($request->input('requires_approval', false));
+        $validated['bos_component'] = $isBos ? $validated['bos_component'] : null;
 
         $expenseType->update($validated);
 
         return back()->with('success', 'Jenis pengeluaran disimpan');
     }
 
-    public function destroyExpenseType(ExpenseType $expenseType, SchoolContext $schoolContext): RedirectResponse
+    public function setExpenseTypeStatus(Request $request, ExpenseType $expenseType, SchoolContext $schoolContext): RedirectResponse
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
         abort_unless((int) $expenseType->school_id === (int) $schoolId, 403);
 
-        $expenseType->delete();
+        $validated = $request->validate(['is_active' => ['required', 'boolean']]);
+        $expenseType->update(['is_active' => (bool) $validated['is_active']]);
 
-        return back()->with('success', 'Jenis pengeluaran berhasil dihapus.');
+        return back()->with('success', $expenseType->is_active
+            ? 'Jenis pengeluaran berhasil diaktifkan.'
+            : 'Jenis pengeluaran berhasil dinonaktifkan.');
     }
 
     public function allocations(SchoolContext $schoolContext): View
@@ -612,7 +629,7 @@ class FinanceFoundationController extends Controller
     {
         $schoolId = $this->activeSchoolId($request, $schoolContext);
         $validated = $request->validate([
-            'income_type_id' => ['required', 'integer', Rule::exists('income_types', 'id')->where(fn ($query) => $query->where('school_id', $schoolId))],
+            'income_type_id' => ['required', 'integer', Rule::exists('income_types', 'id')->where(fn ($query) => $query->where('school_id', $schoolId)->where('is_active', true))],
             'account_id' => ['required', 'integer', Rule::exists('school_accounts', 'id')->where(fn ($query) => $query->where('school_id', $schoolId))],
             'name' => ['required', 'string', 'max:120'],
             'method' => ['nullable', 'string', 'max:40'],
@@ -943,11 +960,11 @@ class FinanceFoundationController extends Controller
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
 
-        $billingItems = BillingItem::with(['incomeType', 'academicYear', 'department', 'schoolClass', 'student', 'periods'])
+        $billingItems = BillingItem::with(['incomeType', 'academicYear', 'department', 'schoolClass', 'student', 'periods', 'invoices.transactions'])
             ->where('school_id', $schoolId)
             ->latest()
             ->get();
-        $incomeTypes = IncomeType::where('school_id', $schoolId)->orderBy('name')->get();
+        $incomeTypes = IncomeType::where('school_id', $schoolId)->active()->orderBy('name')->get();
         $academicYears = AcademicYear::where(function ($q) use ($schoolId) {
             $q->where('school_id', $schoolId)->orWhereNull('school_id');
         })->orderBy('year', 'desc')->get();
@@ -1112,7 +1129,7 @@ class FinanceFoundationController extends Controller
     {
         $schoolId = $this->activeSchoolId($request, $schoolContext);
         $attributes = $request->validated();
-        $type = IncomeType::where('school_id', $schoolId)->findOrFail($attributes['income_type_id']);
+        $type = IncomeType::where('school_id', $schoolId)->active()->findOrFail($attributes['income_type_id']);
         $year = AcademicYear::findOrFail($attributes['academic_year_id']);
         $attributes['name'] = $attributes['name'] ?? $type->name.' '.$year->year;
         $bill = $billing->create($schoolId, $attributes);
@@ -1124,28 +1141,16 @@ class FinanceFoundationController extends Controller
             ->with('target_student_count', $count);
     }
 
-    public function updateBilling(Request $request, BillingItem $billingItem, SchoolContext $schoolContext): RedirectResponse
+    public function updateBilling(\App\Http\Requests\UpdateCommitteeBillingRequest $request, BillingItem $billingItem, SchoolContext $schoolContext): RedirectResponse
     {
         $request->merge(['_billing_action' => 'edit', 'billing_item_id' => $billingItem->id]);
         $schoolId = $this->activeSchoolId($request, $schoolContext);
         abort_unless((int) $billingItem->school_id === $schoolId, 404);
 
-        $validated = $request->validate([
-            'income_type_id' => ['nullable', 'integer', Rule::exists('income_types', 'id')->where(fn ($query) => $query->where('school_id', $schoolId))],
-            'name' => ['required', 'string', 'max:160'],
-            'amount' => ['required', 'numeric', 'min:0.01', 'decimal:0,2'],
-            'billing_frequency' => ['nullable', Rule::in(['Bulanan', 'Sekali'])],
-            'due_date' => ['nullable', 'date'],
-            'target_type' => ['nullable', 'string', 'max:40'],
-            'status' => ['required', 'string', Rule::in(['draft', 'active', 'closed', 'nonaktif'])],
-        ]);
+        $validated = $request->validated();
 
         if ($billingItem->periods()->exists() && isset($validated['billing_frequency']) && $validated['billing_frequency'] !== $billingItem->billing_frequency) {
             throw \Illuminate\Validation\ValidationException::withMessages(['billing_frequency' => 'Periode tagihan yang sudah terbit tidak dapat diubah. Buat konfigurasi baru.']);
-        }
-        unset($validated['target_type'], $validated['due_date']);
-        if ($billingItem->allow_installment && \App\Services\BillingPaymentService::cents($validated['amount']) < \App\Services\BillingPaymentService::cents($billingItem->minimum_installment)) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['amount' => 'Nominal tidak boleh kurang dari minimal cicilan konfigurasi.']);
         }
         $billingItem->update($validated);
 
@@ -1359,7 +1364,9 @@ class FinanceFoundationController extends Controller
 
             $komiteExpenseBreakdown = Expense::where('school_id', $schoolId)
                 ->where('status', 'approved')
-                ->where(fn ($q) => $q->whereRaw('LOWER(source_funding) = ?', ['komite'])->orWhere('category', 'Operasional'))
+                ->where(fn ($query) => $query
+                    ->whereRaw('LOWER(source_funding) = ?', ['komite'])
+                    ->orWhereHas('expenseType', fn ($type) => $type->whereRaw('LOWER(source_funding) = ?', ['komite'])))
                 ->with('expenseType')
                 ->get()
                 ->groupBy(fn ($e) => $e->expenseType?->name ?? 'Operasional Umum')
@@ -1477,5 +1484,17 @@ class FinanceFoundationController extends Controller
     private function activeSchoolId(Request $request, SchoolContext $schoolContext): int
     {
         return $schoolContext->activeSchoolIdFor($request->user());
+    }
+
+    private function nextExpenseTypeCode(int $schoolId, string $sourceFunding): string
+    {
+        $prefix = str_starts_with($sourceFunding, 'BOS ') ? 'BOS-' : 'JPK-';
+        $latestNumber = ExpenseType::where('school_id', $schoolId)
+            ->where('code', 'like', $prefix.'%')
+            ->pluck('code')
+            ->map(fn ($code) => (int) substr($code, strlen($prefix)))
+            ->max() ?? 0;
+
+        return $prefix.str_pad((string) ($latestNumber + 1), 4, '0', STR_PAD_LEFT);
     }
 }

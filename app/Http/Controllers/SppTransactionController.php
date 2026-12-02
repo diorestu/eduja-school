@@ -93,7 +93,7 @@ class SppTransactionController extends Controller
             ->where('is_active', true)->get();
         $incomes = FinanceIncome::when($schoolId, fn ($q) => $q->where('school_id', $schoolId))
             ->latest()->get();
-        $incomeTypes = IncomeType::when($schoolId, fn ($q) => $q->where('school_id', $schoolId))->get();
+        $incomeTypes = IncomeType::active()->when($schoolId, fn ($q) => $q->where('school_id', $schoolId))->get();
 
         return view('pages.keuangan.spp.transaksi', [
             'title' => 'Transaksi Pembayaran SPP & Pemasukan',

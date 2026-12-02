@@ -34,6 +34,11 @@ class BillingItem extends Model
         return $this->hasMany(BillingPeriod::class);
     }
 
+    public function invoices()
+    {
+        return $this->hasMany(Invoice::class);
+    }
+
     public function academicYear(): BelongsTo
     {
         return $this->belongsTo(AcademicYear::class);

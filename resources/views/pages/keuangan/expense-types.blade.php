@@ -9,6 +9,7 @@
         ['key' => 'bos_component', 'label' => 'Komponen BOS'],
         ['key' => 'requires_approval_label', 'label' => 'Approval Kepala Sekolah', 'type' => 'badge'],
         ['key' => 'document_status', 'label' => 'Dokumen'],
+        ['key' => 'status_label', 'label' => 'Status', 'type' => 'badge'],
         ['key' => 'aksi', 'label' => 'Aksi', 'sortable' => false, 'onlyEdit' => true],
     ];
 
@@ -24,6 +25,10 @@
             'requires_approval_label' => $reqApproval ? 'Perlu Approval' : 'Langsung',
             'document_status' => $type->supporting_document_path ? 'Ada PDF' : '-',
             'document_url' => $type->supporting_document_path ? asset('storage/' . $type->supporting_document_path) : null,
+            'is_active' => (bool) $type->is_active,
+            'status_label' => $type->is_active ? 'Aktif' : 'Nonaktif',
+            'status_url' => route('finance.expense-types.status', $type),
+            'status_action_label' => $type->is_active ? 'Nonaktifkan' : 'Aktifkan',
             'update_url' => route('finance.expense-types.update', $type),
             'only_edit' => true,
         ];
@@ -41,13 +46,21 @@
         bosComponent: @js(old('bos_component', '')),
         saving: false,
         editingExpense: null,
+        statusItem: null,
         editSourceFunding: 'Komite',
         editRequiresApproval: '0',
         editBosComponent: '',
+        bosComponentsBySource: @js($bosComponentsBySource),
         isBos(source) {
             if (!source) return false;
             const s = source.toLowerCase();
             return s.includes('bos') || s === 'bop' || s === 'dak';
+        },
+        componentsFor(source) {
+            return this.bosComponentsBySource[source] || [];
+        },
+        nextCodeFor(source) {
+            return this.isBos(source) ? @js($nextBosCode) : @js($nextCode);
         },
         openEdit(row) {
             this.editingExpense = row;
@@ -57,9 +70,14 @@
             this.$nextTick(() => {
                 this.$refs.editExpenseTypeModal.showModal();
             });
+        },
+        openStatus(row) {
+            this.statusItem = row;
+            this.$nextTick(() => this.$refs.expenseStatusModal.showModal());
         }
     }"
     @table-edit="openEdit($event.detail)"
+    @table-status="openStatus($event.detail)"
     x-init="
         @if($errors->any() && !old('_method')) $nextTick(() => $refs.expenseTypeModal.showModal()); @endif
     ">
@@ -146,7 +164,7 @@
                     <label for="create_code" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                         Kode Pengeluaran <span class="text-gray-400 font-normal">(Sistem Otomatis)</span>
                     </label>
-                    <input type="text" id="create_code" name="code" value="{{ old('code', $nextCode ?? 'JPK-0001') }}" readonly
+                    <input type="text" id="create_code" :value="nextCodeFor(sourceFunding)" readonly
                         class="w-full text-sm rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-100 dark:bg-gray-800/60 px-3 py-2 text-gray-600 dark:text-gray-400 cursor-not-allowed">
                 </div>
 
@@ -155,7 +173,7 @@
                     <label for="create_source_funding" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                         Sumber Dana <span class="text-red-500">*</span>
                     </label>
-                    <select id="create_source_funding" name="source_funding" x-model="sourceFunding" required
+                    <select id="create_source_funding" name="source_funding" x-model="sourceFunding" @change="bosComponent = ''" required
                         class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-gray-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none">
                         @foreach($sourceFundings as $sf)
                             <option value="{{ $sf }}">{{ $sf }}</option>
@@ -171,9 +189,9 @@
                     <select id="create_bos_component" name="bos_component" x-model="bosComponent"
                         class="w-full text-sm rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-gray-800 px-3 py-2 text-gray-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none">
                         <option value="">-- Pilih Komponen BOS --</option>
-                        @foreach($bosComponents as $bc)
-                            <option value="{{ $bc }}">{{ $bc }}</option>
-                        @endforeach
+                        <template x-for="component in componentsFor(sourceFunding)" :key="component">
+                            <option :value="component" x-text="component"></option>
+                        </template>
                     </select>
                 </div>
 
@@ -261,7 +279,7 @@
                     <label for="edit_source_funding" class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                         Sumber Dana <span class="text-red-500">*</span>
                     </label>
-                    <select id="edit_source_funding" name="source_funding" x-model="editSourceFunding" required
+                    <select id="edit_source_funding" name="source_funding" x-model="editSourceFunding" @change="editBosComponent = ''" required
                         class="w-full text-sm rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-gray-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none">
                         @foreach($sourceFundings as $sf)
                             <option value="{{ $sf }}">{{ $sf }}</option>
@@ -277,9 +295,9 @@
                     <select id="edit_bos_component" name="bos_component" x-model="editBosComponent"
                         class="w-full text-sm rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-gray-800 px-3 py-2 text-gray-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none">
                         <option value="">-- Pilih Komponen BOS --</option>
-                        @foreach($bosComponents as $bc)
-                            <option value="{{ $bc }}">{{ $bc }}</option>
-                        @endforeach
+                        <template x-for="component in componentsFor(editSourceFunding)" :key="component">
+                            <option :value="component" x-text="component"></option>
+                        </template>
                     </select>
                 </div>
 
@@ -327,6 +345,23 @@
                     </span>
                 </button>
             </div>
+        </form>
+    </dialog>
+
+    <dialog x-ref="expenseStatusModal" class="account-dialog work" aria-labelledby="expense-status-title">
+        <div class="account-dialog-head">
+            <div>
+                <h2 id="expense-status-title" class="text-base font-semibold" x-text="statusItem?.status_action_label + ' Jenis Pengeluaran'"></h2>
+                <p class="work-muted mt-1" x-text="statusItem ? statusItem.name : ''"></p>
+            </div>
+        </div>
+        <p class="text-sm text-gray-700 dark:text-gray-300" x-text="statusItem?.is_active ? 'Data tidak akan tersedia untuk transaksi baru, tetapi histori tetap tersimpan.' : 'Data akan tersedia kembali untuk transaksi baru.'"></p>
+        <form method="POST" :action="statusItem?.status_url" class="account-dialog-actions mt-5">
+            @csrf
+            @method('PATCH')
+            <input type="hidden" name="is_active" :value="statusItem?.is_active ? 0 : 1">
+            <button type="button" class="work-btn" @click="$refs.expenseStatusModal.close()">Batal</button>
+            <button type="submit" class="work-btn work-btn-primary" x-text="statusItem?.status_action_label"></button>
         </form>
     </dialog>
 </div>

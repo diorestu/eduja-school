@@ -46,7 +46,7 @@ class StoreCommitteeBillingRequest extends FormRequest
         $smk = strtolower(School::find($schoolId)?->level ?? '') === 'smk';
 
         return [
-            'income_type_id' => ['required', 'integer', Rule::exists('income_types', 'id')->where(fn ($q) => $q->where('school_id', $schoolId)->whereRaw('LOWER(category) = ?', ['komite']))],
+            'income_type_id' => ['required', 'integer', Rule::exists('income_types', 'id')->where(fn ($q) => $q->where('school_id', $schoolId)->where('is_active', true)->whereRaw('LOWER(category) = ?', ['komite']))],
             'academic_year_id' => ['required', 'integer', Rule::exists('academic_years', 'id')->where(fn ($q) => $q->where('school_id', $schoolId)->orWhereNull('school_id'))],
             'name' => ['nullable', 'string', 'max:160'],
             'amount' => ['required', 'numeric', 'min:0.01', 'max:9999999999.99', 'decimal:0,2'],

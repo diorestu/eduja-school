@@ -6,6 +6,7 @@
         ['key' => 'name', 'label' => 'Nama', 'bold' => true],
         ['key' => 'code', 'label' => 'Kode'],
         ['key' => 'category', 'label' => 'Kategori', 'type' => 'badge'],
+        ['key' => 'status_label', 'label' => 'Status', 'type' => 'badge'],
         ['key' => 'aksi', 'label' => 'Aksi', 'sortable' => false, 'onlyEdit' => true],
     ];
 
@@ -16,6 +17,10 @@
             'code' => $type->code,
             'category' => ucfirst($type->category ?? 'Lainnya'),
             'category_raw' => $type->category,
+            'is_active' => (bool) $type->is_active,
+            'status_label' => $type->is_active ? 'Aktif' : 'Nonaktif',
+            'status_url' => route('finance.income-types.status', $type),
+            'status_action_label' => $type->is_active ? 'Nonaktifkan' : 'Aktifkan',
             'uses_allocation' => $type->uses_allocation ? '1' : '0',
             'requires_approval' => $type->requires_approval ? '1' : '0',
             'allocations' => $type->fundAllocations->map(fn ($alloc) => [
@@ -41,6 +46,7 @@
         requiresApproval: @js(old('requires_approval', '0')),
         saving: false,
         editingIncome: null,
+        statusItem: null,
         editUsesAllocation: '0',
         editRequiresApproval: '0',
         allocations: @js(old('allocations', [
@@ -94,9 +100,14 @@
             this.$nextTick(() => {
                 this.$refs.editIncomeTypeModal.showModal();
             });
+        },
+        openStatus(row) {
+            this.statusItem = row;
+            this.$nextTick(() => this.$refs.incomeStatusModal.showModal());
         }
     }"
     @table-edit="openEdit($event.detail)"
+    @table-status="openStatus($event.detail)"
     x-init="
         @if($errors->any() && !old('_method')) $nextTick(() => $refs.incomeTypeModal.showModal()); @endif
         @if(session('success_modal')) $nextTick(() => $refs.successModal.showModal()); @endif
@@ -586,6 +597,23 @@
                     <span x-text="saving ? 'Menyimpan…' : 'Simpan Perubahan'">Simpan Perubahan</span>
                 </button>
             </div>
+        </form>
+    </dialog>
+
+    <dialog x-ref="incomeStatusModal" class="account-dialog work" aria-labelledby="income-status-title">
+        <div class="account-dialog-head">
+            <div>
+                <h2 id="income-status-title" class="text-base font-semibold" x-text="statusItem?.status_action_label + ' Jenis Pemasukan'"></h2>
+                <p class="work-muted mt-1" x-text="statusItem ? statusItem.name : ''"></p>
+            </div>
+        </div>
+        <p class="text-sm text-gray-700 dark:text-gray-300" x-text="statusItem?.is_active ? 'Data tidak akan tersedia untuk transaksi baru, tetapi histori tetap tersimpan.' : 'Data akan tersedia kembali untuk transaksi baru.'"></p>
+        <form method="POST" :action="statusItem?.status_url" class="account-dialog-actions mt-5">
+            @csrf
+            @method('PATCH')
+            <input type="hidden" name="is_active" :value="statusItem?.is_active ? 0 : 1">
+            <button type="button" class="work-btn" @click="$refs.incomeStatusModal.close()">Batal</button>
+            <button type="submit" class="work-btn work-btn-primary" x-text="statusItem?.status_action_label"></button>
         </form>
     </dialog>
 </div>

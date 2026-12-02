@@ -74,8 +74,7 @@ class BosController extends Controller
             ],
         ];
 
-        $sources = IncomeType::where('school_id', $schoolId)->whereRaw('LOWER(category) = ?', ['bos'])
-            ->orderBy('name')->pluck('name')->unique()->values()->all();
+        $sources = ['BOS Reguler', 'BOS Afirmasi', 'BOS Kinerja'];
 
         // 2. System Menampilkan komponen BOS (pilihan yang sudah ada: Belanja pegawai, Belanja barang, Belanja modal, Pembelajaran, Pemeliharaan, Lainnya bisa ditambah)
         $defaultComponents = ['Belanja pegawai', 'Belanja barang', 'Belanja modal', 'Pembelajaran', 'Pemeliharaan'];
@@ -99,7 +98,7 @@ class BosController extends Controller
         $schoolId = $schoolContext->activeSchoolId() ?? session('active_school_id');
 
         $validated = $request->validate([
-            'source_funding' => ['required', 'string', 'max:120', Rule::exists('income_types', 'name')->where(fn ($q) => $q->where('school_id', $schoolId)->whereRaw('LOWER(category) = ?', ['bos']))],
+            'source_funding' => ['required', Rule::in(['BOS Reguler', 'BOS Afirmasi', 'BOS Kinerja'])],
             'name' => 'required|string|max:255',
             'custom_component' => 'nullable|string|max:255',
         ], [
@@ -145,7 +144,7 @@ class BosController extends Controller
         }
 
         $validated = $request->validate([
-            'source_funding' => ['required', 'string', 'max:120', Rule::exists('income_types', 'name')->where(fn ($q) => $q->where('school_id', $schoolId)->whereRaw('LOWER(category) = ?', ['bos']))],
+            'source_funding' => ['required', Rule::in(['BOS Reguler', 'BOS Afirmasi', 'BOS Kinerja'])],
             'name' => 'required|string|max:255',
             'custom_component' => 'nullable|string|max:255',
         ], [
@@ -225,37 +224,19 @@ class BosController extends Controller
             $q->where('school_id', $schoolId)->orWhereNull('school_id');
         })->where('is_active', true)->first();
 
-        $expenseTypes = ExpenseType::where('school_id', $schoolId)->orderBy('name')->get();
+        $expenseTypes = ExpenseType::where('school_id', $schoolId)->active()->orderBy('name')->get();
         $komiteExpenseTypes = $expenseTypes->filter(fn ($et) => strtolower($et->source_funding ?? '') === 'komite');
-        if ($komiteExpenseTypes->isEmpty()) {
-            // Sediakan beberapa jenis pengeluaran komite umum untuk kemudahan operasional
-            $defaultKomiteNames = [
-                'Konsumsi & Rapat Komite',
-                'Honor & Transport Pengurus Komite',
-                'Bantuan Kegiatan Kesiswaan & Lomba',
-                'Pemeliharaan Fasilitas & Sarpras Komite',
-                'Kegiatan Paguyuban Orang Tua Murid',
-                'Operasional & Administrasi Komite',
-            ];
-            foreach ($defaultKomiteNames as $idx => $name) {
-                ExpenseType::create([
-                    'school_id' => $schoolId,
-                    'code' => 'KMT-' . str_pad((string) ($idx + 1), 3, '0', STR_PAD_LEFT),
-                    'name' => $name,
-                    'source_funding' => 'komite',
-                    'requires_approval' => true,
-                ]);
-            }
-            $expenseTypes = ExpenseType::where('school_id', $schoolId)->orderBy('name')->get();
-            $komiteExpenseTypes = $expenseTypes->filter(fn ($et) => strtolower($et->source_funding ?? '') === 'komite');
-        }
 
         $virtualWallets = VirtualWallet::where('school_id', $schoolId)->where('status', 'active')->get();
         $schoolAccounts = SchoolAccount::where('school_id', $schoolId)->where('is_active', true)->get();
         $bosBudgets = BudgetPlan::where('school_id', $schoolId)->where('status', 'approved')->whereHas('budgetYear', fn ($q) => $q->where('status', 'active'))
             ->where(fn ($q) => $q->whereRaw('LOWER(source_funding) LIKE ?', ['bos%'])->orWhereRaw('LOWER(source_funding) LIKE ?', ['bop%'])->orWhereRaw('LOWER(source_funding) LIKE ?', ['dak%']))->get();
         $bosBudgets->each(function ($plan) use ($schoolId) {
-            $plan->setAttribute('remaining_amount', max(0, (float) $plan->amount - (float) Expense::where('school_id', $schoolId)->where('budget_plan_id', $plan->id)->whereNotNull('posted_at')->sum('amount')));
+            $realized = (float) Expense::where('school_id', $schoolId)->where('budget_plan_id', $plan->id)->whereNotNull('posted_at')->sum('amount');
+            $plan->setAttribute('budget_amount', (float) $plan->amount);
+            $plan->setAttribute('realized_amount', $realized);
+            $plan->setAttribute('remaining_amount', max(0, (float) $plan->amount - $realized));
+            $plan->setAttribute('revision_url', route('finance.budgets.revisions'));
         });
 
         $pageTitle = match ($tab) {
@@ -296,9 +277,9 @@ class BosController extends Controller
         $validated = $request->validate([
             'category' => 'nullable|string',
             'budget_category_id' => ['nullable', Rule::exists('budget_categories', 'id')->where('school_id', $schoolId)],
-            'budget_plan_id' => ['nullable', Rule::exists('budget_plans', 'id')->where('school_id', $schoolId)],
+            'budget_plan_id' => [Rule::requiredIf(! $operational), 'nullable', Rule::exists('budget_plans', 'id')->where(fn ($query) => $query->where('school_id', $schoolId)->where('status', 'approved'))],
             'bos_year' => ['nullable', 'integer', 'between:2020,2099'],
-            'expense_type_id' => [$operational ? 'required' : 'nullable', Rule::exists('expense_types', 'id')->where('school_id', $schoolId)],
+            'expense_type_id' => [$operational ? 'required' : 'nullable', Rule::exists('expense_types', 'id')->where(fn ($query) => $query->where('school_id', $schoolId)->where('is_active', true))],
             'virtual_wallet_id' => [$operational ? 'required' : 'nullable', Rule::exists('virtual_wallets', 'id')->where('school_id', $schoolId)],
             'account_id' => ['nullable', Rule::exists('school_accounts', 'id')->where('school_id', $schoolId)],
             'academic_year_id' => ['nullable', Rule::exists('academic_years', 'id')->where(fn ($q) => $q->where('school_id', $schoolId)->orWhereNull('school_id'))],
@@ -326,6 +307,13 @@ class BosController extends Controller
 
         if (! empty($validated['budget_plan_id']) && ! $operational) {
             $plan = BudgetPlan::where('school_id', $schoolId)->findOrFail($validated['budget_plan_id']);
+            $realized = (float) Expense::where('school_id', $schoolId)->where('budget_plan_id', $plan->id)->whereNotNull('posted_at')->sum('amount');
+            $remaining = max(0, (float) $plan->amount - $realized);
+            if ((float) $validated['amount'] > $remaining) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'budget_plan_id' => 'Nominal melebihi sisa anggaran. Ajukan revisi anggaran dan tunggu approval kepala sekolah sebelum mencatat pengeluaran.',
+                ]);
+            }
             $validated['source_funding'] = $plan->source_funding;
             $validated['budget_category_id'] = $plan->budget_category_id;
             $validated['bos_year'] = $validated['bos_year'] ?? (int) substr($validated['transaction_date'], 0, 4);
@@ -383,9 +371,9 @@ class BosController extends Controller
         }
         $validated = $request->validate([
             'budget_category_id' => ['nullable', Rule::exists('budget_categories', 'id')->where('school_id', $schoolId)],
-            'budget_plan_id' => ['nullable', Rule::exists('budget_plans', 'id')->where('school_id', $schoolId)],
+            'budget_plan_id' => [Rule::requiredIf(! $committee), 'nullable', Rule::exists('budget_plans', 'id')->where(fn ($query) => $query->where('school_id', $schoolId)->where('status', 'approved'))],
             'bos_year' => ['nullable', 'integer', 'between:2020,2099'],
-            'expense_type_id' => [$committee ? 'required' : 'nullable', Rule::exists('expense_types', 'id')->where('school_id', $schoolId)],
+            'expense_type_id' => [$committee ? 'required' : 'nullable', Rule::exists('expense_types', 'id')->where(fn ($query) => $query->where('school_id', $schoolId)->where('is_active', true))],
             'virtual_wallet_id' => [$committee ? 'required' : 'nullable', Rule::exists('virtual_wallets', 'id')->where('school_id', $schoolId)],
             'account_id' => ['nullable', Rule::exists('school_accounts', 'id')->where('school_id', $schoolId)],
             'expense_name' => 'required|string|max:255',
@@ -423,6 +411,12 @@ class BosController extends Controller
 
         if (! empty($validated['budget_plan_id']) && ! $committee) {
             $plan = BudgetPlan::where('school_id', $schoolId)->findOrFail($validated['budget_plan_id']);
+            $realized = (float) Expense::where('school_id', $schoolId)->where('budget_plan_id', $plan->id)->whereNotNull('posted_at')->sum('amount');
+            if ((float) $validated['amount'] > max(0, (float) $plan->amount - $realized)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'budget_plan_id' => 'Nominal melebihi sisa anggaran. Ajukan revisi anggaran dan tunggu approval kepala sekolah sebelum mengubah pengeluaran.',
+                ]);
+            }
             $validated['source_funding'] = $plan->source_funding;
             $validated['budget_category_id'] = $plan->budget_category_id;
         }

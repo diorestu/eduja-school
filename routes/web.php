@@ -178,7 +178,7 @@ Route::middleware('auth')->group(function () {
                 Route::get('/income-types', [FinanceFoundationController::class, 'incomeTypes'])->name('income-types');
                 Route::post('/income-types', [FinanceFoundationController::class, 'storeIncomeType'])->name('income-types.store');
                 Route::put('/income-types/{incomeType}', [FinanceFoundationController::class, 'updateIncomeType'])->name('income-types.update');
-                Route::delete('/income-types/{incomeType}', [FinanceFoundationController::class, 'destroyIncomeType'])->name('income-types.destroy');
+                Route::patch('/income-types/{incomeType}/status', [FinanceFoundationController::class, 'setIncomeTypeStatus'])->name('income-types.status');
             });
             Route::middleware('permission:spp.transactions,super_admin,kepsek,bendahara')->group(function () {
                 Route::get('/other-incomes/{income}', [\App\Http\Controllers\OtherIncomeController::class, 'show'])->name('other-income.show');
@@ -200,7 +200,7 @@ Route::middleware('auth')->group(function () {
                 Route::get('/expense-types', [FinanceFoundationController::class, 'expenseTypes'])->name('expense-types');
                 Route::post('/expense-types', [FinanceFoundationController::class, 'storeExpenseType'])->name('expense-types.store');
                 Route::put('/expense-types/{expenseType}', [FinanceFoundationController::class, 'updateExpenseType'])->name('expense-types.update');
-                Route::delete('/expense-types/{expenseType}', [FinanceFoundationController::class, 'destroyExpenseType'])->name('expense-types.destroy');
+                Route::patch('/expense-types/{expenseType}/status', [FinanceFoundationController::class, 'setExpenseTypeStatus'])->name('expense-types.status');
             });
             Route::middleware('permission:finance.allocations,super_admin,bendahara')->group(function () {
                 Route::get('/allocations', [FinanceFoundationController::class, 'allocations'])->name('allocations');

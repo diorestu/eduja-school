@@ -56,7 +56,7 @@ class ExpensePostingService
                 throw ValidationException::withMessages(['amount' => 'Nominal pengeluaran melebihi saldo dompet virtual sumber dana.']);
             }
         }
-        if (! empty($attributes['expense_type_id']) && ! ExpenseType::where('school_id', $schoolId)->whereKey($attributes['expense_type_id'])
+        if (! empty($attributes['expense_type_id']) && ! ExpenseType::where('school_id', $schoolId)->active()->whereKey($attributes['expense_type_id'])
             ->when($committee, fn ($q) => $q->whereRaw('LOWER(source_funding) = ?', ['komite']))->exists()) {
             throw ValidationException::withMessages(['expense_type_id' => 'Pilih jenis pengeluaran yang sesuai dan milik sekolah aktif.']);
         }

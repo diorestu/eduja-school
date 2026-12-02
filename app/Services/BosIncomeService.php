@@ -16,10 +16,7 @@ class BosIncomeService
 {
     public function sources(int $schoolId): Collection
     {
-        return collect(['BOS Reguler', 'BOS Kinerja', 'BOS Afirmasi', 'BOS Daerah', 'BOP', 'DAK'])
-            ->merge(IncomeType::where('school_id', $schoolId)->whereRaw('LOWER(category) = ?', ['bos'])->pluck('name'))
-            ->merge(BudgetCategory::where('school_id', $schoolId)->where(fn ($q) => $q->where('source_funding', 'like', '%BOS%')->orWhere('source_funding', 'like', '%BOP%')->orWhere('source_funding', 'like', '%DAK%'))->pluck('source_funding'))
-            ->filter()->unique()->sort()->values();
+        return collect(['BOS Reguler', 'BOS Afirmasi', 'BOS Kinerja']);
     }
 
     public function years(int $schoolId): Collection
@@ -82,7 +79,7 @@ class BosIncomeService
                     return $existing;
                 }
             }
-            $type = IncomeType::where('school_id', $schoolId)->whereRaw('LOWER(category) = ?', ['bos'])->where('name', $attributes['source_funding'])->first();
+            $type = IncomeType::where('school_id', $schoolId)->active()->whereRaw('LOWER(category) = ?', ['bos'])->where('name', $attributes['source_funding'])->first();
             $income = app(FinanceService::class)->recordBosIncome($schoolId, [...$attributes, 'income_type_id' => $type?->id, 'account_id' => $account->id, 'payment_method' => 'Transfer Bank']);
             $income->update(['received_by' => $actorId, 'bos_submission_key' => $attributes['bos_submission_key'] ?? null, 'bos_fingerprint' => $fingerprint]);
 
@@ -160,7 +157,7 @@ class BosIncomeService
             } elseif ($delta < 0) {
                 $account->decrement('current_balance', BillingPaymentService::decimal(-$delta));
             }
-            $type = IncomeType::where('school_id', $revision->school_id)->whereRaw('LOWER(category) = ?', ['bos'])->where('name', $new['source_funding'])->first();
+            $type = IncomeType::where('school_id', $revision->school_id)->active()->whereRaw('LOWER(category) = ?', ['bos'])->where('name', $new['source_funding'])->first();
             $income->update([...$new, 'income_type_id' => $type?->id, 'revised_by' => $revision->requested_by, 'revised_at' => now()]);
             $revision->update(['status' => 'approved', 'reviewed_by' => $reviewerId, 'reviewed_at' => now(), 'applied_at' => now()]);
         });

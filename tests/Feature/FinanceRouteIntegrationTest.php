@@ -941,13 +941,13 @@ it('implements Flow Master BOS to manage fund sources and components with modal 
 
     // 4. Use a registered BOS source with a custom component
     $this->post(route('bos.anggaran.store'), [
-        'source_funding' => 'BOS Kinerja Afirmasi',
+        'source_funding' => 'BOS Afirmasi',
         'name' => 'Lainnya',
         'custom_component' => 'Digitalisasi Pembelajaran',
     ])->assertRedirect(route('bos.anggaran.index'))
         ->assertSessionHas('success_modal', true);
 
-    $customCat = DB::table('budget_categories')->where('school_id', $schoolId)->where('source_funding', 'BOS Kinerja Afirmasi')->first();
+    $customCat = DB::table('budget_categories')->where('school_id', $schoolId)->where('source_funding', 'BOS Afirmasi')->first();
     expect($customCat)->not->toBeNull()
         ->and($customCat->name)->toBe('Digitalisasi Pembelajaran');
 
@@ -970,6 +970,15 @@ it('implements Flow Master Jenis Pengeluaran according to Menu Bendahara page 10
     $schoolId = makeFinanceRouteSchool('Sekolah Jenis Pengeluaran');
     $user = makeFinanceRouteUser($schoolId);
     $this->actingAs($user)->withSession(['active_school_id' => $schoolId]);
+    DB::table('budget_categories')->insert([
+        'school_id' => $schoolId,
+        'code' => 'REG-PEGAWAI',
+        'name' => 'Belanja pegawai',
+        'source_funding' => 'BOS Reguler',
+        'is_active' => true,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
 
     // 1. Visit Jenis Pengeluaran page
     $response = $this->get(route('finance.expense-types'))->assertOk();
@@ -997,7 +1006,7 @@ it('implements Flow Master Jenis Pengeluaran according to Menu Bendahara page 10
         ->first();
 
     expect($expenseType)->not->toBeNull()
-        ->and($expenseType->code)->toStartWith('JPK-')
+        ->and($expenseType->code)->toStartWith('BOS-')
         ->and($expenseType->source_funding)->toBe('BOS Reguler')
         ->and($expenseType->bos_component)->toBe('Belanja pegawai')
         ->and((bool) $expenseType->requires_approval)->toBeTrue();
@@ -1014,10 +1023,11 @@ it('implements Flow Master Jenis Pengeluaran according to Menu Bendahara page 10
         ->and($updated->source_funding)->toBe('Komite')
         ->and((bool) $updated->requires_approval)->toBeFalse();
 
-    // 5. Delete expense type
-    $this->delete(route('finance.expense-types.destroy', $expenseType->id))
+    // 5. Deactivate expense type without deleting history
+    $this->patch(route('finance.expense-types.status', $expenseType->id), ['is_active' => false])
         ->assertRedirect()->assertSessionHas('success');
-    expect(DB::table('expense_types')->where('id', $expenseType->id)->count())->toBe(0);
+    expect(DB::table('expense_types')->where('id', $expenseType->id)->count())->toBe(1)
+        ->and((bool) DB::table('expense_types')->where('id', $expenseType->id)->value('is_active'))->toBeFalse();
 });
 
 it('implements Flow Perencanaan Anggaran actions according to Menu Bendahara page 12-15', function () {
@@ -1546,8 +1556,7 @@ it('implements Flow Buat Tagihan Baru matching the 10-step workflow specificatio
     $resp = $this->get(route('finance.billing'))->assertOk();
     $resp->assertSee('Tagihan Komite');
     $resp->assertSee('Buat Tagihan Baru');
-    $resp->assertSee('Semua Tahun Ajaran');
-    $resp->assertSee('Semua Status');
+    $resp->assertDontSee('Semua Tahun Ajaran');
     $resp->assertSee('Catatan Penting Pengaturan Tagihan:');
     $resp->assertSee('data-table');
 

@@ -150,13 +150,11 @@ it('rejects a non BOS bank for a BOS expense before creating an approval', funct
     expect(Expense::count())->toBe(0);
 });
 
-it('uses only school BOS income types as component funding sources', function () {
+it('uses only the three supported BOS funding sources for components', function () {
     extract(committeeExpenseFixture($this));
-    App\Models\IncomeType::create(['school_id' => $school, 'code' => 'BOS-CUSTOM', 'name' => 'BOS Sekolah Khusus', 'category' => 'BOS']);
-    App\Models\IncomeType::create(['school_id' => $school, 'code' => 'NON-BOS', 'name' => 'Iuran Komite', 'category' => 'Komite']);
-    $this->get('/bos/anggaran')->assertOk()->assertViewHas('sources', ['BOS Sekolah Khusus'])->assertSee('Tambah Komponen BOS');
+    $this->get('/bos/anggaran')->assertOk()->assertViewHas('sources', ['BOS Reguler', 'BOS Afirmasi', 'BOS Kinerja'])->assertSee('Tambah Komponen BOS');
     $this->post('/bos/anggaran', ['source_funding' => 'Iuran Komite', 'name' => 'Belanja pegawai'])->assertSessionHasErrors('source_funding');
-    $this->post('/bos/anggaran', ['source_funding' => 'BOS Sekolah Khusus', 'name' => 'Belanja pegawai'])->assertSessionHasNoErrors();
+    $this->post('/bos/anggaran', ['source_funding' => 'BOS Reguler', 'name' => 'Belanja pegawai'])->assertSessionHasNoErrors();
 });
 
 it('offers and executes a BOS expense type configured for direct posting', function () {
@@ -186,4 +184,44 @@ it('separates active committee and BOS payment account options', function () {
     $this->get('/bos/belanja')->assertOk()
         ->assertViewHas('committeeAccounts', fn ($accounts) => $accounts->pluck('id')->all() === [$cash->id, $bank->id, $other->id])
         ->assertViewHas('bosAccounts', fn ($accounts) => $accounts->pluck('id')->all() === [$bos->id]);
+});
+
+it('shows approved budget context and rejects an expense that exceeds the remaining budget', function () {
+    extract(committeeExpenseFixture($this));
+    $bank->update(['source_funding' => 'bos', 'current_balance' => 2000000]);
+    $budgetYear = \App\Models\BudgetYear::create(['school_id' => $school, 'name' => '2026', 'start_date' => '2026-01-01', 'end_date' => '2026-12-31', 'status' => 'active']);
+    $category = \App\Models\BudgetCategory::create(['school_id' => $school, 'code' => 'REG-01', 'name' => 'Belanja barang', 'source_funding' => 'BOS Reguler', 'is_active' => true]);
+    $plan = \App\Models\BudgetPlan::create([
+        'school_id' => $school, 'budget_year_id' => $budgetYear->id, 'budget_category_id' => $category->id,
+        'source_funding' => 'BOS Reguler', 'program_name' => 'Pembelajaran', 'activity_name' => 'Pengadaan buku',
+        'amount' => 500000, 'status' => 'approved',
+    ]);
+
+    $this->get('/bos/belanja?tab=bos')->assertOk()
+        ->assertViewHas('bosBudgets', fn ($plans) => (float) $plans->firstWhere('id', $plan->id)->budget_amount === 500000.0
+            && (float) $plans->firstWhere('id', $plan->id)->realized_amount === 0.0
+            && (float) $plans->firstWhere('id', $plan->id)->remaining_amount === 500000.0)
+        ->assertSee('Pagu Anggaran')
+        ->assertSee('Realisasi')
+        ->assertSee('Proyeksi Sisa')
+        ->assertSee(route('finance.budgets.revisions'));
+
+    $this->post('/bos/belanja', [
+        'category' => 'BOS', 'source_funding' => 'BOS Reguler', 'budget_plan_id' => $plan->id,
+        'expense_name' => 'Belanja melebihi pagu', 'amount' => 600000, 'transaction_date' => '2026-10-23',
+        'payment_method' => 'Transfer', 'account_id' => $bank->id,
+    ])->assertSessionHasErrors('budget_plan_id');
+    expect(Expense::count())->toBe(0);
+});
+
+it('requires an approved budget plan for every new BOS expense', function () {
+    extract(committeeExpenseFixture($this));
+    $bank->update(['source_funding' => 'bos']);
+
+    $this->post('/bos/belanja', [
+        'category' => 'BOS', 'source_funding' => 'BOS Reguler',
+        'expense_name' => 'Belanja tanpa anggaran', 'amount' => 100000, 'transaction_date' => '2026-10-23',
+        'payment_method' => 'Transfer', 'account_id' => $bank->id,
+    ])->assertSessionHasErrors('budget_plan_id');
+    expect(Expense::count())->toBe(0);
 });

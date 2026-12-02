@@ -27,17 +27,23 @@
         ['key' => 'amount', 'label' => 'Nominal', 'type' => 'currency', 'minimumFractionDigits' => 0],
         ['key' => 'billing_frequency', 'label' => 'Periode'],
         ['key' => 'due_date', 'label' => 'Deadline'],
-        ['key' => 'status', 'label' => 'Status', 'type' => 'badge'],
+        ['key' => 'payment_status', 'label' => 'Status Pembayaran', 'type' => 'badge'],
+        ['key' => 'configuration_status', 'label' => 'Penerbitan', 'type' => 'badge'],
         ['key' => 'aksi', 'label' => 'Aksi', 'sortable' => false, 'onlyEdit' => true],
     ];
 
     $billingRows = $billingItems->map(function ($item) {
-        $statusLabels = [
+        $configurationLabels = [
             'active' => 'Aktif',
             'nonaktif' => 'Nonaktif',
             'closed' => 'Nonaktif',
             'draft' => 'Draft',
         ];
+        $invoices = $item->invoices;
+        $unpaid = $invoices->filter(fn ($invoice) => $invoice->remaining_amount > 0 && strtolower($invoice->status ?? '') !== 'lunas');
+        $paymentStatus = $invoices->isNotEmpty() && $unpaid->isEmpty()
+            ? 'Lunas'
+            : ($unpaid->contains(fn ($invoice) => $invoice->due_date?->endOfDay()->isPast()) ? 'Menunggak' : 'Belum Bayar');
 
         return [
             'id' => $item->id,
@@ -53,15 +59,23 @@
             'late_fee_per_day' => (float) $item->late_fee_per_day,
             'late_fee_maximum' => (float) $item->late_fee_maximum,
             'billing_frequency' => $item->billing_frequency ?? 'Bulanan',
+            'billing_day' => $item->billing_day,
+            'due_day' => $item->due_day,
             'start_date_raw' => $item->start_date ? $item->start_date->format('Y-m-d') : '',
             'due_date' => $item->due_date ? \Carbon\Carbon::parse($item->due_date)->translatedFormat('d M Y') : 'Setiap Bulan',
             'due_date_raw' => $item->due_date ? \Carbon\Carbon::parse($item->due_date)->format('Y-m-d') : '',
             'target_type' => $item->target_type ?? 'school',
-            'status' => $statusLabels[$item->status] ?? 'Aktif',
+            'target_department_id' => $item->target_department_id ?? '',
+            'target_generation' => $item->target_generation ?? '',
+            'target_class_id' => $item->target_class_id ?? '',
+            'target_student_id' => $item->target_student_id ?? '',
+            'payment_status' => $paymentStatus,
+            'configuration_status' => $configurationLabels[$item->status] ?? 'Aktif',
             'status_raw' => $item->status ?? 'active',
             'update_url' => route('finance.billing.update', $item),
             'delete_url' => route('finance.billing.destroy', $item),
             'only_edit' => true,
+            'allow_view' => true,
         ];
     });
 
@@ -92,6 +106,8 @@
 <x-common.page-breadcrumb pageTitle="Tagihan Murid & Komite" label="Tagihan" />
 
 <div class="work work-stack grid-cols-1"
+    @table-edit="openEdit($event.detail)"
+    @table-view="viewBillingDetail($event.detail)"
     x-data="{
         activeTab: '{{ request('tab', 'billing') }}', // billing | arrears
         billingView: 'list', // list | detail
@@ -132,12 +148,15 @@
 
         // Wizard Form State
         wizardStep: 1,
+        wizardMode: 'create',
         saving: false,
         formErrors: @js($errors->toArray()),
+        wizardDefaults: @js($wizardDefaults),
         newBill: @js($wizardDefaults),
 
         // Raw server items
         billingDetails: @js($billingDetails),
+        billingRows: @js($billingRows),
         arrearsStudents: @js($arrearsStudentsData),
         classesList: @js($classes),
         targetStudentData: @js($targetStudentData),
@@ -155,13 +174,9 @@
                 this.payAccountId = @js(old('account_id', ''));
                 this.payDate = @js(old('payment_date', now()->toDateString()));
             } else if (@js($errors->any() && old('_billing_action') === 'edit')) {
-                const row = this.billingDetails.find(b => b.billing_item_id == @js(old('billing_item_id')));
+                const row = this.billingRows.find(b => b.id == @js(old('billing_item_id')));
                 if (row) {
-                    this.openEdit(row);
-                    this.editName = @js(old('name', ''));
-                    this.editAmount = @js(old('amount', ''));
-                    this.editStatus = @js(old('status', 'active'));
-                    this.editFrequency = @js(old('billing_frequency', 'Bulanan'));
+                    this.openEdit(row, @js($wizardDefaults));
                 }
             } else if (@js($errors->any() && !old('_method'))) {
                 this.$nextTick(() => this.$refs.wizardModal.showModal());
@@ -172,7 +187,7 @@
         showSuccessModal: {{ session('success_modal') ? 'true' : 'false' }},
         showPaymentSuccessModal: {{ session('payment_success_modal') ? 'true' : 'false' }},
 
-        // Edit Tagihan Modal State
+        // Edit Tagihan State
         editingItem: null,
         editName: '',
         editIncomeTypeId: '',
@@ -298,6 +313,9 @@
 
         // TAGIHAN KOMITE WIZARD METHODS
         openCreateWizard() {
+            this.wizardMode = 'create';
+            this.editingItem = null;
+            this.newBill = JSON.parse(JSON.stringify(this.wizardDefaults));
             this.wizardStep = 1;
             this.formErrors = {};
             if (this.newBill.income_type_id) {
@@ -375,16 +393,36 @@
             this.selectedBilling = null;
         },
 
-        openEdit(row) {
+        openEdit(row, values = null) {
+            this.wizardMode = 'edit';
             this.editingItem = row;
-            this.editName = row.name || '';
-            this.editIncomeTypeId = row.income_type_id || '';
-            this.editAmount = window.formatCurrencyMask ? window.formatCurrencyMask(row.amount) : (row.amount || '');
-            this.editFrequency = row.billing_frequency || 'Bulanan';
-            this.editDueDate = row.due_date_raw || '';
-            this.editStatus = row.status_raw === 'active' ? 'active' : 'nonaktif';
+            this.newBill = values || {
+                income_type_id: String(row.income_type_id || ''),
+                income_type_name: row.income_type_name || '',
+                academic_year_id: String(row.academic_year_id || ''),
+                academic_year_name: row.academic_year_name || '',
+                name: row.name || '',
+                amount: row.amount || '',
+                allow_installment: row.allow_installment ? 'ya' : 'tidak',
+                minimum_installment: row.minimum_installment || '',
+                has_late_fee: row.has_late_fee ? 'ya' : 'tidak',
+                late_fee_per_day: row.late_fee_per_day || '',
+                late_fee_maximum: row.late_fee_maximum || '',
+                billing_frequency: row.billing_frequency || 'Bulanan',
+                billing_day: row.billing_day || 5,
+                due_day: row.due_day || 25,
+                start_date: row.start_date_raw || '',
+                due_date: row.due_date_raw || '',
+                target_type: row.target_type || 'school',
+                target_department_id: row.target_department_id || '',
+                target_generation: row.target_generation || '',
+                target_class_id: row.target_class_id || '',
+                target_student_id: row.target_student_id || '',
+            };
+            this.wizardStep = 1;
+            this.formErrors = {};
             this.$nextTick(() => {
-                this.$refs.editBillingModal.showModal();
+                this.$refs.wizardModal.showModal();
             });
         },
 
@@ -505,7 +543,10 @@
                         <span>Buat Tagihan Baru</span>
                     </button>
                 </div>
+            </div>
 
+                @if(false)
+                {{-- Legacy list controls retained temporarily outside rendered output. --}}
                 {{-- FILTERS --}}
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
                     <div>
@@ -540,7 +581,6 @@
                         </div>
                     </div>
                 </div>
-            </div>
 
             <div class="flex flex-wrap items-center gap-3 text-xs text-gray-700 dark:text-gray-300">
                 <label for="bill-sort">Urutkan</label>
@@ -636,6 +676,21 @@
                 <span x-text="'Halaman ' + billPage + ' dari ' + Math.max(1, Math.ceil(filteredBillingRows().length / billPageSize))"></span>
                 <button type="button" class="work-btn" @click="billPage++" :disabled="billPage >= Math.ceil(filteredBillingRows().length / billPageSize)">Berikutnya</button>
             </div>
+            @endif
+
+            <x-common.data-table
+                :rows="$billingRows"
+                :columns="$billingColumns"
+                caption="Daftar Tagihan Komite"
+                search-label="Cari tagihan"
+                row-label="tagihan"
+                subtitle="Status pembayaran dan penerbitan tagihan komite"
+                :show-actions="false"
+                :show-avatar="false"
+                :exportable="false"
+                empty-message="Belum ada tagihan komite."
+                empty-hint="Pilih Buat Tagihan Baru untuk membuat tagihan pertama."
+            />
 
             {{-- STEP 10: CATATAN PENTING PENGATURAN TAGIHAN --}}
             <div class="rounded-xl border border-sky-200/80 bg-sky-50/50 p-4 dark:border-sky-900/50 dark:bg-sky-950/20 text-xs">
@@ -773,7 +828,7 @@
         
         <div class="account-dialog-head border-b border-gray-200 dark:border-gray-800 pb-3">
             <div class="min-w-0">
-                <h2 id="wizard-title" class="text-base font-semibold text-gray-900 dark:text-white">Buat Tagihan Komite</h2>
+                <h2 id="wizard-title" class="text-base font-semibold text-gray-900 dark:text-white" x-text="wizardMode === 'edit' ? 'Ubah Tagihan Komite' : 'Buat Tagihan Komite'"></h2>
                 {{-- STEPPER HEADER (STEP 4, 6, 7) --}}
                 <div class="flex items-center gap-3 mt-2 text-xs">
                     <div class="flex items-center gap-1.5" :class="wizardStep >= 1 ? 'text-brand-600 dark:text-brand-300 font-semibold' : 'text-gray-400'">
@@ -816,8 +871,10 @@
             </button>
         </div>
 
-        <form x-ref="wizardForm" method="POST" action="{{ route('finance.billing.store') }}" class="my-4 space-y-4 text-xs">
+        <form x-ref="wizardForm" method="POST" :action="wizardMode === 'edit' ? editingItem.update_url : @js(route('finance.billing.store'))" class="my-4 space-y-4 text-xs">
             @csrf
+            <template x-if="wizardMode === 'edit'"><input type="hidden" name="_method" value="PUT"></template>
+            <template x-if="wizardMode === 'edit'"><input type="hidden" name="status" :value="editingItem?.status_raw === 'active' ? 'active' : 'nonaktif'"></template>
             <div x-show="Object.keys(formErrors).length" role="alert" class="rounded-lg border border-red-200 p-3 text-red-700 dark:text-red-300">
                 <template x-for="(messages, field) in formErrors" :key="field"><p x-text="Array.isArray(messages) ? messages[0] : messages"></p></template>
             </div>
@@ -1121,8 +1178,8 @@
                 <div class="flex justify-between items-center pt-3 border-t border-gray-100 dark:border-gray-800">
                     <button type="button" class="work-btn" @click="wizardStep = 2" :disabled="saving">Kembali</button>
                     <button type="button" class="work-btn work-btn-primary bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white" @click="submitWizard()" :disabled="saving">
-                        <span x-show="!saving">Generate Tagihan</span>
-                        <span x-show="saving" x-cloak>Menyimpan &amp; Generate…</span>
+                        <span x-show="!saving" x-text="wizardMode === 'edit' ? 'Simpan Perubahan' : 'Generate Tagihan'"></span>
+                        <span x-show="saving" x-cloak x-text="wizardMode === 'edit' ? 'Menyimpan…' : 'Menyimpan & Generate…'"></span>
                     </button>
                 </div>
             </div>
@@ -1165,6 +1222,7 @@
 
     {{-- MODAL UBAH ITEM TAGIHAN --}}
     @include('pages.keuangan.committee-payment')
+    @if(false)
     <dialog x-ref="editBillingModal" class="account-dialog work" aria-labelledby="edit-billing-modal-title"
         @close="saving = false" @cancel="if (saving) $event.preventDefault()"
         @click="const bounds = $el.getBoundingClientRect(); if (!saving && ($event.clientX < bounds.left || $event.clientX > bounds.right || $event.clientY < bounds.top || $event.clientY > bounds.bottom)) $el.close()">
@@ -1228,5 +1286,6 @@
             </div>
         </form>
     </dialog>
+    @endif
 </div>
 @endsection
