@@ -8,6 +8,7 @@ class RoleRedirectService
 {
     public function afterLogin(User $user): string
     {
+        if ($user->role === 'super_admin') return 'superadmin.dashboard';
         if ($user->role === 'dinas') return 'dinas.dashboard';
         if ($user->role === 'yayasan') return 'yayasan.dashboard';
 

@@ -107,6 +107,17 @@ Route::middleware('auth')->group(function () {
     Route::get('/school/select', [SchoolSelectionController::class, 'index'])->name('school.select');
     Route::post('/school/switch', [SchoolSelectionController::class, 'switch'])->name('school.switch');
 
+    Route::middleware('superadmin')->prefix('superadmin')->name('superadmin.')->group(function () {
+        Route::get('/', function () {
+            return view('pages.superadmin.dashboard', [
+                'title' => 'Dashboard Superadmin',
+                'pendingSchools' => \App\Models\School::where('status', 'pending')->orderBy('name')->get(),
+                'activeSchools' => \App\Models\School::where('status', 'active')->where('is_active', true)->count(),
+            ]);
+        })->name('dashboard');
+        Route::post('/schools/{school}/approve', [\App\Http\Controllers\SuperAdminController::class, 'approveSchool'])->name('schools.approve');
+    });
+
     Route::get('/payment-approvals/{approval}', [\App\Http\Controllers\PaymentApprovalController::class, 'show'])->name('payment-approvals.show');
     Route::get('/payment-approvals/{approval}/proof', [\App\Http\Controllers\PaymentApprovalController::class, 'proof'])->name('payment-approvals.proof');
 
