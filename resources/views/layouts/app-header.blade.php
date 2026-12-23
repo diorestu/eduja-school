@@ -59,10 +59,12 @@
                 <img class="hidden h-7 w-auto max-w-full object-contain sm:h-8 dark:block" src="/images/logo/logo-wide-dark.png" alt="Logo" />
             </a>
 
-            <div class="shrink-0 text-left xl:ml-2" aria-label="Tahun ajaran aktif">
-                <span class="block text-[10px] text-gray-500 dark:text-gray-400">Tahun Ajaran</span>
-                <span class="block text-[10px] font-semibold text-gray-800 sm:text-xs dark:text-gray-200">{{ $headerActiveYear ? $headerActiveYear->year.' · '.$headerActiveYear->semester : 'Belum ditentukan' }}</span>
-            </div>
+            @unless(auth()->user()?->role === 'super_admin')
+                <div class="shrink-0 text-left xl:ml-2" aria-label="Tahun ajaran aktif">
+                    <span class="block text-[10px] text-gray-500 dark:text-gray-400">Tahun Ajaran</span>
+                    <span class="block text-[10px] font-semibold text-gray-800 sm:text-xs dark:text-gray-200">{{ $headerActiveYear ? $headerActiveYear->year.' · '.$headerActiveYear->semester : 'Belum ditentukan' }}</span>
+                </div>
+            @endunless
 
             <!-- Application Menu Toggle (mobile only) -->
             <button @click="toggleApplicationMenu()" type="button" aria-label="Menu akun dan tampilan" :aria-expanded="isApplicationMenuOpen.toString()"
