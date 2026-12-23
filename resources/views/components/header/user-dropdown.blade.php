@@ -76,7 +76,7 @@
                             fill="currentColor"
                         />
                         </svg>',
-                        'path' => 'chat'
+                        'path' => 'profile'
                     ],
                     [
                         'text' => 'Support',

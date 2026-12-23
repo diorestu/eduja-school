@@ -12,7 +12,7 @@ class SchoolSelectionController extends Controller
 {
     public function index(Request $request, SchoolContext $schoolContext): View|RedirectResponse
     {
-        if (in_array($request->user()->role, ['dinas', 'yayasan'], true)) {
+        if (in_array($request->user()->role, ['super_admin', 'dinas', 'yayasan'], true)) {
             $request->session()->forget(['active_school_id', 'url.intended']);
 
             return redirect()->route(app(RoleRedirectService::class)->afterLogin($request->user()));
@@ -42,7 +42,7 @@ class SchoolSelectionController extends Controller
 
     public function switch(Request $request, SchoolContext $schoolContext): RedirectResponse
     {
-        if (in_array($request->user()->role, ['dinas', 'yayasan'], true)) {
+        if (in_array($request->user()->role, ['super_admin', 'dinas', 'yayasan'], true)) {
             $request->session()->forget(['active_school_id', 'url.intended']);
 
             return redirect()->route(app(RoleRedirectService::class)->afterLogin($request->user()));
