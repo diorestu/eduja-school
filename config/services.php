@@ -40,6 +40,12 @@ return [
         'style' => env('MAPBOX_STYLE', 'mapbox://styles/mapbox/streets-v12'),
     ],
 
+    'firebase' => [
+        'credentials' => env('FIREBASE_CREDENTIALS'),
+        'project_id' => env('FIREBASE_PROJECT_ID', 'eduja-b9692'),
+        'web_vapid_key' => env('FIREBASE_WEB_VAPID_KEY'),
+    ],
+
     'attendance' => [
         'gps' => [
             'schools' => json_decode(env('ATTENDANCE_GPS_SCHOOLS', '{}'), true) ?: [],

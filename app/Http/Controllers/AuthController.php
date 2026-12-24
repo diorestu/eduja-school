@@ -35,7 +35,11 @@ class AuthController extends Controller
             ? User::where('email', strtolower($login))->first()
             : User::where('phone_normalized', $this->normalizePhone($login))->first();
 
-        if ($user && Hash::check($credentials['password'], $user->password) && $user->onboarding_status === 'active' && (! in_array($user->role, ['guru'], true) || filled($user->email_verified_at))) {
+        $emailVerificationSatisfied = ! in_array($user?->role, ['guru'], true)
+            || $user?->registration_type === 'school_staff'
+            || filled($user?->email_verified_at);
+
+        if ($user && Hash::check($credentials['password'], $user->password) && $user->onboarding_status === 'active' && $emailVerificationSatisfied) {
             Auth::login($user, $request->boolean('remember'));
             $request->session()->regenerate();
 

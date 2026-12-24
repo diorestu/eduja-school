@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Teacher;
+use App\Models\User;
 use App\Services\AcademicLifecycleService;
 use App\Services\SchoolContext;
 use Illuminate\Http\Request;
@@ -101,17 +102,63 @@ class TeacherController extends Controller
             'name' => ['required', 'string'],
             'role_type' => ['required', 'string'],
             'staff_type' => ['nullable', 'string'],
-            'user_id' => ['nullable', 'integer', Rule::exists('school_user_roles', 'user_id')->where('school_id', $schoolId)->where('is_active', true)->where('membership_status', 'active')->whereIn('role', ['guru', 'tendik', 'kepsek', 'wakasek', 'bendahara', 'teller', 'tu', 'staf_tu', 'wali_kelas']), Rule::unique('teachers', 'user_id')->where('school_id', $schoolId)->ignore($existingTeacher?->id)],
+            'user_id' => ['nullable', 'integer', 'prohibited_with:account_email,account_password', Rule::exists('school_user_roles', 'user_id')->where('school_id', $schoolId)->where('is_active', true)->where('membership_status', 'active')->whereIn('role', ['guru', 'tendik', 'kepsek', 'wakasek', 'bendahara', 'teller', 'tu', 'staf_tu', 'wali_kelas']), Rule::unique('teachers', 'user_id')->where('school_id', $schoolId)->ignore($existingTeacher?->id)],
             'phone' => ['nullable', 'string'],
+            'account_email' => ['nullable', 'required_with:account_password', 'prohibited_with:user_id', 'email', 'max:255', Rule::unique('users', 'email')],
+            'account_password' => ['nullable', 'required_with:account_email', 'prohibited_with:user_id', 'string', 'min:8', 'confirmed'],
         ]);
 
         if ($existingTeacher) {
             $existingTeacher->update($validated);
             return back()->with('success', 'Data GTK berhasil diperbarui.');
         }
-        Teacher::create([...$validated, 'school_id' => $schoolId, 'status' => 'active', 'is_active' => true]);
+        $accountEmail = $validated['account_email'] ?? null;
+        $accountPassword = $validated['account_password'] ?? null;
+        $linkedUserId = $validated['user_id'] ?? null;
+        unset($validated['account_email'], $validated['account_password'], $validated['account_password_confirmation']);
 
-        return redirect()->route('guru.index')->with('success', 'GTK berhasil ditambahkan.');
+        DB::transaction(function () use ($validated, $schoolId, $accountEmail, $accountPassword, $linkedUserId): void {
+            $userId = $linkedUserId;
+            if ($accountEmail && $accountPassword) {
+                $user = User::create([
+                    'name' => $validated['name'],
+                    'email' => strtolower($accountEmail),
+                    'phone' => $validated['phone'] ?? null,
+                    'phone_normalized' => filled($validated['phone'] ?? null) ? $this->normalizePhone($validated['phone']) : null,
+                    'password' => $accountPassword,
+                    'role' => 'guru',
+                    'registration_type' => 'school_staff',
+                    'onboarding_status' => 'active',
+                ]);
+                $user->schoolRoles()->create([
+                    'school_id' => $schoolId,
+                    'role' => 'guru',
+                    'is_active' => true,
+                    'membership_status' => 'active',
+                ]);
+                $userId = $user->id;
+            }
+
+            Teacher::create([
+                ...$validated,
+                'user_id' => $userId,
+                'school_id' => $schoolId,
+                'status' => 'active',
+                'is_active' => true,
+            ]);
+        });
+
+        $message = $accountEmail
+            ? 'Data GTK dan akun login berhasil dibuat. Berikan email dan kata sandi awal kepada GTK; pengguna dapat menggantinya dari halaman Profil.'
+            : ($linkedUserId ? 'Data GTK berhasil ditautkan ke akun sekolah.' : 'GTK berhasil ditambahkan.');
+
+        return redirect()->route('guru.index')->with('success', $message);
+    }
+
+    private function normalizePhone(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone);
+        return str_starts_with($digits, '0') ? '62'.substr($digits, 1) : $digits;
     }
     public function document(int $teacher, int $record, string $kind, SchoolContext $context)
     {

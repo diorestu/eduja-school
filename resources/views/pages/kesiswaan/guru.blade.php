@@ -8,6 +8,9 @@
             <span class="font-medium text-sm">{{ session('success') }}</span>
         </div>
     @endif
+    @if($errors->any())
+        <div class="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">{{ $errors->first() }}</div>
+    @endif
 
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <!-- Form Tambah -->
@@ -89,6 +92,32 @@
                         </label>
                         <input type="text" name="phone" placeholder="Contoh: 0812345678"
                             class="dark:bg-dark-900 shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30" />
+                    </div>
+
+                    <div class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+                        <div>
+                            <p class="text-sm font-semibold text-gray-800 dark:text-white">Akun login (opsional)</p>
+                            <p class="mt-1 text-xs leading-5 text-gray-500">Tautkan akun sekolah yang sudah ada atau buat akun baru agar GTK dapat masuk ke EDUJA.</p>
+                        </div>
+                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-400">Tautkan akun sekolah yang sudah ada
+                            <select name="user_id" class="mt-1 h-11 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90">
+                                <option value="">Buat akun baru atau lewati</option>
+                                @foreach($linkableAccounts as $account)<option value="{{ $account->id }}" @selected(old('user_id') == $account->id)>{{ $account->name }} · {{ $account->email }}</option>@endforeach
+                            </select>
+                        </label>
+                        <p class="text-center text-xs text-gray-500">atau buat akun login baru</p>
+                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-400">Email login
+                            <input type="email" name="account_email" value="{{ old('account_email') }}" autocomplete="off" placeholder="nama@sekolah.sch.id"
+                                class="mt-1 h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90" />
+                        </label>
+                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-400">Kata sandi awal
+                            <input type="password" name="account_password" minlength="8" autocomplete="new-password" placeholder="Minimal 8 karakter"
+                                class="mt-1 h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90" />
+                        </label>
+                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-400">Ulangi kata sandi awal
+                            <input type="password" name="account_password_confirmation" minlength="8" autocomplete="new-password"
+                                class="mt-1 h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90" />
+                        </label>
                     </div>
 
                     <button type="submit"

@@ -115,7 +115,11 @@ Route::middleware('auth')->group(function () {
                 'activeSchools' => \App\Models\School::where('status', 'active')->where('is_active', true)->count(),
             ]);
         })->name('dashboard');
+        Route::get('/schools', [\App\Http\Controllers\SuperAdminController::class, 'schools'])->name('schools.index');
         Route::post('/schools/{school}/approve', [\App\Http\Controllers\SuperAdminController::class, 'approveSchool'])->name('schools.approve');
+        Route::get('/subscriptions', [\App\Http\Controllers\SuperAdminController::class, 'subscriptions'])->name('subscriptions.index');
+        Route::post('/subscriptions', [\App\Http\Controllers\SuperAdminController::class, 'storeSubscriptionPayment'])->name('subscriptions.store');
+        Route::post('/subscriptions/{payment}/paid', [\App\Http\Controllers\SuperAdminController::class, 'markSubscriptionPaid'])->name('subscriptions.paid');
     });
 
     Route::get('/payment-approvals/{approval}', [\App\Http\Controllers\PaymentApprovalController::class, 'show'])->name('payment-approvals.show');

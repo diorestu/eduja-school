@@ -3,8 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\School;
+use App\Models\SchoolSubscriptionPayment;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class SuperAdminController extends Controller
 {
@@ -30,5 +34,64 @@ class SuperAdminController extends Controller
         });
 
         return redirect()->route('superadmin.dashboard')->with('success', 'Pendaftaran sekolah berhasil disetujui.');
+    }
+
+    public function schools()
+    {
+        $schools = School::query()
+            ->where('status', 'active')
+            ->where('is_active', true)
+            ->withCount([
+                'teachers as active_teachers_count' => fn ($query) => $query->where('status', 'active')->where('is_active', true),
+                'students as active_students_count' => fn ($query) => $query->where('status', 'active')->where('is_active', true),
+            ])
+            ->orderBy('name')
+            ->paginate(25);
+
+        return view('pages.superadmin.schools', [
+            'title' => 'Sekolah Aktif',
+            'schools' => $schools,
+        ]);
+    }
+
+    public function subscriptions()
+    {
+        return view('pages.superadmin.subscriptions', [
+            'title' => 'Pembayaran Langganan',
+            'schools' => School::where('status', 'active')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'payments' => SchoolSubscriptionPayment::with('school:id,name')->latest('billing_period')->latest('id')->paginate(25),
+        ]);
+    }
+
+    public function storeSubscriptionPayment(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'school_id' => ['required', 'integer', 'exists:schools,id'],
+            'billing_period' => ['required', 'date_format:Y-m', Rule::unique('school_subscription_payments', 'billing_period')->where('school_id', $request->input('school_id'))],
+            'amount' => ['required', 'numeric', 'min:1', 'max:9999999999999.99'],
+            'due_date' => ['required', 'date'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        SchoolSubscriptionPayment::create([
+            ...$data,
+            'recorded_by' => Auth::id(),
+        ]);
+
+        return redirect()->route('superadmin.subscriptions.index')->with('success', 'Tagihan langganan berhasil dicatat.');
+    }
+
+    public function markSubscriptionPaid(Request $request, SchoolSubscriptionPayment $payment): RedirectResponse
+    {
+        $data = $request->validate([
+            'paid_at' => ['required', 'date', 'before_or_equal:today'],
+            'payment_method' => ['required', 'string', 'max:50'],
+            'reference' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        abort_if($payment->paid_at, 422, 'Pembayaran langganan ini sudah tercatat lunas.');
+        $payment->update($data);
+
+        return redirect()->route('superadmin.subscriptions.index')->with('success', 'Pembayaran langganan berhasil dicatat lunas.');
     }
 }

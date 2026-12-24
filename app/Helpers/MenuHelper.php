@@ -13,6 +13,18 @@ class MenuHelper
                 'path' => '/dashboard',
             ],
             [
+                'icon' => 'tables',
+                'name' => 'Sekolah Aktif',
+                'path' => '/superadmin/schools',
+                'roles' => ['super_admin'],
+            ],
+            [
+                'icon' => 'ecommerce',
+                'name' => 'Pembayaran Langganan',
+                'path' => '/superadmin/subscriptions',
+                'roles' => ['super_admin'],
+            ],
+            [
                 'icon' => 'user-profile',
                 'name' => 'Kesiswaan',
                 'subItems' => [

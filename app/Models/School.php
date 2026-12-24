@@ -46,4 +46,19 @@ class School extends Model
     {
         return $this->hasMany(SchoolRolePermission::class);
     }
+
+    public function teachers(): HasMany
+    {
+        return $this->hasMany(Teacher::class);
+    }
+
+    public function students(): HasMany
+    {
+        return $this->hasMany(Student::class);
+    }
+
+    public function subscriptionPayments(): HasMany
+    {
+        return $this->hasMany(SchoolSubscriptionPayment::class);
+    }
 }
