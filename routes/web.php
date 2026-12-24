@@ -139,6 +139,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('school.selected')->group(function () {
 
         Route::post('/notifications/{notification}/read', [\App\Http\Controllers\SchoolNotificationController::class, 'read'])->name('notifications.read');
+        Route::middleware('role:kepsek,pic_sekolah,super_admin')->get('/settings/registration-code', [\App\Http\Controllers\SchoolRegistrationCodeController::class, 'show'])->name('settings.registration-code');
 
         // Dashboard
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');

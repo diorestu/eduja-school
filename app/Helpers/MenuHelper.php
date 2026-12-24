@@ -162,6 +162,12 @@ class MenuHelper
             ],
             [
                 'icon' => 'authentication',
+                'name' => 'Kode Registrasi Sekolah',
+                'path' => '/settings/registration-code',
+                'roles' => ['super_admin', 'kepsek', 'pic_sekolah'],
+            ],
+            [
+                'icon' => 'authentication',
                 'name' => 'Izin Keuangan Dinas',
                 'path' => '/settings/dinas-access',
                 'roles' => ['super_admin', 'kepsek'],

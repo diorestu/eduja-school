@@ -18,6 +18,7 @@
                 <thead class="bg-gray-50 dark:bg-white/[0.03]"><tr>
                     <th scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">Sekolah</th>
                     <th scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">NPSN</th>
+                    <th scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">Kode registrasi</th>
                     <th scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">Lokasi</th>
                     <th scope="col" class="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wide text-gray-500">Guru / GTK aktif</th>
                     <th scope="col" class="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wide text-gray-500">Murid aktif</th>
@@ -27,12 +28,13 @@
                         <tr>
                             <td class="px-5 py-4 text-sm font-semibold text-gray-900 dark:text-white">{{ $school->name }}</td>
                             <td class="px-5 py-4 text-sm text-gray-600 dark:text-gray-300">{{ $school->npsn ?: '—' }}</td>
+                            <td class="whitespace-nowrap px-5 py-4 font-mono text-sm text-gray-700 dark:text-gray-200">{{ $school->registration_code ?: 'Belum dibuat' }}</td>
                             <td class="px-5 py-4 text-sm text-gray-600 dark:text-gray-300">{{ collect([$school->city, $school->province])->filter()->implode(', ') ?: '—' }}</td>
                             <td class="px-5 py-4 text-right text-sm font-semibold text-gray-900 dark:text-white">{{ number_format($school->active_teachers_count) }}</td>
                             <td class="px-5 py-4 text-right text-sm font-semibold text-gray-900 dark:text-white">{{ number_format($school->active_students_count) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="px-5 py-8 text-center text-sm text-gray-500">Belum ada sekolah aktif.</td></tr>
+                        <tr><td colspan="6" class="px-5 py-8 text-center text-sm text-gray-500">Belum ada sekolah aktif.</td></tr>
                     @endforelse
                 </tbody>
             </table>
