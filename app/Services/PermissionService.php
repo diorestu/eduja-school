@@ -42,12 +42,6 @@ class PermissionService
             if ($role === 'staf_tu') {
                 $allRoles[] = 'tu';
             }
-            if ($role === 'kepsek') {
-                $allRoles[] = 'super_admin';
-            }
-            if ($role === 'super_admin') {
-                $allRoles[] = 'kepsek';
-            }
         }
 
         return array_values(array_unique(array_filter($allRoles)));

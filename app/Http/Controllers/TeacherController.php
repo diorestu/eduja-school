@@ -17,7 +17,6 @@ class TeacherController extends Controller
     public function index(SchoolContext $schoolContext)
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
-        abort_unless($schoolId, 403);
         $teachers = Teacher::where('school_id', $schoolId)->orderBy('name')->get();
 
         return view('pages.kesiswaan.guru', [
@@ -34,7 +33,6 @@ class TeacherController extends Controller
     public function store(Request $request, SchoolContext $schoolContext, AcademicLifecycleService $service)
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
-        abort_unless($schoolId, 403);
 
         if ($request->input('action') === 'appoint') {
             $data = $request->validate([
@@ -97,8 +95,8 @@ class TeacherController extends Controller
 
         $existingTeacher = $request->input('action') === 'update' ? Teacher::where('school_id', $schoolId)->findOrFail($request->integer('teacher_id')) : null;
         $validated = $request->validate([
-            'nuptk' => ['nullable', 'string', Rule::unique('teachers', 'nuptk')->ignore($existingTeacher?->id)],
-            'nip' => ['nullable', 'string', Rule::unique('teachers', 'nip')->ignore($existingTeacher?->id)],
+            'nuptk' => ['nullable', 'string', Rule::unique('teachers', 'nuptk')->where('school_id', $schoolId)->ignore($existingTeacher?->id)],
+            'nip' => ['nullable', 'string', Rule::unique('teachers', 'nip')->where('school_id', $schoolId)->ignore($existingTeacher?->id)],
             'name' => ['required', 'string'],
             'role_type' => ['required', 'string'],
             'staff_type' => ['nullable', 'string'],

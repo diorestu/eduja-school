@@ -85,13 +85,31 @@
             <div class="flex items-center gap-2 2xsm:gap-3">
                 <x-header.search />
                 @if($headerSchools->count() > 1)
-                    <div x-data="{ open: false }" class="relative hidden lg:block">
+                    <div x-data="{ open: false }" class="relative">
                         <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white pl-3 pr-3.5 text-left text-xs font-semibold text-gray-700 shadow-theme-xs hover:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300" aria-label="Ganti sekolah aktif">
                             <i class="bx bx-buildings text-base text-brand-500" aria-hidden="true"></i><span>Ganti sekolah</span><i class="bx bx-chevron-down text-base ml-0.5" aria-hidden="true"></i>
                         </button>
                         <div x-show="open" x-transition.opacity.duration.150ms @click.outside="open = false" class="absolute right-0 z-50 mt-2 w-72 rounded-xl border border-gray-200 bg-white p-2 shadow-xl dark:border-gray-800 dark:bg-gray-900" style="display:none">
                             @foreach($headerSchools as $headerSchool)
-                                <form action="{{ route('school.switch') }}" method="POST">@csrf<input type="hidden" name="school_id" value="{{ $headerSchool->id }}"><button type="submit" class="flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs hover:bg-gray-50 focus:bg-gray-50 focus:outline-hidden dark:hover:bg-white/[0.05] dark:focus:bg-white/[0.05]"><span><strong class="block text-gray-800 dark:text-white/90">{{ $headerSchool->name }}</strong><small class="text-gray-500">{{ $headerSchool->city ?? 'Lokasi belum diisi' }}</small></span><i class="bx bx-right-arrow-alt text-lg text-brand-500" aria-hidden="true"></i></button></form>
+                                @php
+                                    $isActiveHeaderSchool = (int) $headerSchoolId === (int) $headerSchool->id;
+                                    $headerRoleLabels = $headerSchool->roles->pluck('role')->map(fn ($r) => str_replace('_', ' ', ucfirst($r)))->implode(', ');
+                                @endphp
+                                <form action="{{ route('school.switch') }}" method="POST">
+                                    @csrf
+                                    <input type="hidden" name="school_id" value="{{ $headerSchool->id }}">
+                                    <button type="submit" class="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition {{ $isActiveHeaderSchool ? 'bg-brand-50 dark:bg-brand-500/10' : 'hover:bg-gray-50 focus:bg-gray-50 dark:hover:bg-white/[0.05] dark:focus:bg-white/[0.05]' }} focus:outline-hidden">
+                                        <span class="min-w-0">
+                                            <strong class="block truncate text-gray-800 dark:text-white/90">{{ $headerSchool->name }}</strong>
+                                            <small class="block text-gray-500">{{ $headerSchool->city ?? 'Lokasi belum diisi' }}@if($headerRoleLabels) · {{ $headerRoleLabels }}@endif</small>
+                                        </span>
+                                        @if($isActiveHeaderSchool)
+                                            <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300"><i class="bx bx-check text-sm" aria-hidden="true"></i>Aktif</span>
+                                        @else
+                                            <i class="bx bx-right-arrow-alt shrink-0 text-lg text-brand-500" aria-hidden="true"></i>
+                                        @endif
+                                    </button>
+                                </form>
                             @endforeach
                         </div>
                     </div>

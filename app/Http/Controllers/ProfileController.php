@@ -31,7 +31,8 @@ class ProfileController extends Controller
 
         $validated = $request->validate([
             'fname' => 'required|string|max:120',
-            'lname' => 'required|string|max:120',
+            'lname' => 'nullable|string|max:120',
+            'phone' => 'nullable|string|max:30',
             'email' => [
                 'required',
                 'email',
@@ -41,8 +42,23 @@ class ProfileController extends Controller
             'password' => 'nullable|string|min:6|confirmed',
         ]);
 
-        $user->name = trim($validated['fname'] . ' ' . $validated['lname']);
-        $user->email = $validated['email'];
+        $newEmail = strtolower(trim($validated['email']));
+        $emailChanged = $newEmail !== strtolower($user->email);
+
+        $user->name = trim($validated['fname'].' '.($validated['lname'] ?? ''));
+        $user->email = $newEmail;
+
+        if ($emailChanged) {
+            $user->email_verified_at = null;
+        }
+
+        if ($request->has('phone')) {
+            $digits = preg_replace('/\D+/', '', (string) $validated['phone']);
+            $user->phone = filled($validated['phone']) ? trim($validated['phone']) : null;
+            $user->phone_normalized = $digits !== ''
+                ? (str_starts_with($digits, '0') ? '62'.substr($digits, 1) : $digits)
+                : null;
+        }
 
         if ($request->filled('password')) {
             $user->password = Hash::make($validated['password']);

@@ -16,7 +16,6 @@ class SchoolClassController extends Controller
     public function index(SchoolContext $schoolContext)
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
-        abort_unless($schoolId, 403);
         $classes = SchoolClass::where('school_id', $schoolId)->with(['academicYear', 'teacher', 'department'])->orderBy('name')->get();
         $academicYears = AcademicYear::where('school_id', $schoolId)->orderByDesc('year')->get();
         $teachers = Teacher::where('school_id', $schoolId)->active()->orderBy('name')->get();
@@ -36,7 +35,6 @@ class SchoolClassController extends Controller
     public function store(Request $request, SchoolContext $schoolContext, AcademicLifecycleService $service)
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
-        abort_unless($schoolId, 403);
         if ($request->input('action') === 'delete') {
             $data = $request->validate(['class_id' => ['required', 'integer']]);
             $class = SchoolClass::where('school_id', $schoolId)->findOrFail($data['class_id']);
@@ -56,7 +54,10 @@ class SchoolClassController extends Controller
             $validated['rombel_count'] = 1;
         }
 
-        if (! filled($validated['name'] ?? null) && in_array(School::findOrFail($schoolId)->level, ['smk', 'mak'], true) && ! isset($validated['department_id'])) {
+        $school = School::findOrFail($schoolId);
+        AcademicYear::where('school_id', $schoolId)->findOrFail($validated['academic_year_id']);
+
+        if (! filled($validated['name'] ?? null) && in_array($school->level, ['smk', 'mak'], true) && ! isset($validated['department_id'])) {
             return back()->withErrors(['department_id' => 'Jurusan wajib dipilih untuk SMK/MAK.'])->withInput();
         }
 
@@ -64,7 +65,7 @@ class SchoolClassController extends Controller
             abort_unless(Teacher::where('school_id', $schoolId)->active()->where('id', $validated['teacher_id'])->exists(), 404);
         }
 
-        $level = School::findOrFail($schoolId)->level;
+        $level = $school->level;
         $allowedGrades = match ($level) { 'sd', 'mi' => range(1, 6), 'smp', 'mts' => range(7, 9), default => range(10, 12) };
         if (! in_array((int) $validated['grade'], $allowedGrades, true)) {
             return back()->withErrors(['grade' => 'Tingkat tidak sesuai jenjang sekolah.'])->withInput();
@@ -72,7 +73,6 @@ class SchoolClassController extends Controller
         if ($request->input('action') === 'update') {
             $data = $request->validate(['class_id' => ['required', 'integer'], 'name' => ['required', 'string', 'max:120']]);
             $class = SchoolClass::where('school_id', $schoolId)->findOrFail($data['class_id']);
-            AcademicYear::where('school_id', $schoolId)->findOrFail($validated['academic_year_id']);
             if (in_array($level, ['smk', 'mak'], true)) {
                 Department::where('school_id', $schoolId)->where('is_active', true)->findOrFail($validated['department_id'] ?? 0);
             } else {

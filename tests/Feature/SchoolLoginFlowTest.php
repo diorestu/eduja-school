@@ -51,7 +51,7 @@ it('enters the dashboard after selecting a school instead of a stored destinatio
 });
 
 it('blocks school data without an active affiliation and shows only the users pending request', function () {
-    $user = User::factory()->create(['role' => 'super_admin']);
+    $user = User::factory()->create(['role' => 'kepsek']);
     $pending = loginFlowSchool($user, 'Sekolah Menunggu');
     $pending->roles()->update(['membership_status' => 'pending']);
     $otherUser = User::factory()->create();
@@ -64,7 +64,7 @@ it('blocks school data without an active affiliation and shows only the users pe
         ->assertSee('Sekolah Menunggu')->assertDontSee('Pengajuan Pengguna Lain');
     $this->get('/dashboard')->assertRedirect('/school/select');
     $this->get('/finance/accounts')->assertRedirect('/school/select');
-    expect($user->hasRole('super_admin'))->toBeFalse();
+    expect($user->hasRole('kepsek'))->toBeFalse();
 });
 
 it('rejects selecting a school without an active eligible affiliation', function (string $state) {

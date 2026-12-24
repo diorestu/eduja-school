@@ -12,7 +12,6 @@ class AcademicYearController extends Controller
     public function index(SchoolContext $schoolContext)
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
-        abort_unless($schoolId, 403);
         $academicYears = AcademicYear::where('school_id', $schoolId)->orderByDesc('year')->orderByDesc('semester')->get();
 
         return view('pages.kesiswaan.akademik', [
@@ -24,7 +23,6 @@ class AcademicYearController extends Controller
     public function store(Request $request, SchoolContext $schoolContext, AcademicLifecycleService $service)
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
-        abort_unless($schoolId, 403);
         if ($request->input('action') === 'delete') {
             $data = $request->validate(['academic_year_id' => ['required', 'integer']]);
             $year = AcademicYear::where('school_id', $schoolId)->findOrFail($data['academic_year_id']);
@@ -40,8 +38,6 @@ class AcademicYearController extends Controller
             'is_active' => ['nullable', 'boolean'],
         ]);
 
-        $schoolId = $schoolContext->activeSchoolIdFor();
-        abort_unless($schoolId, 403);
         if ($request->input('action') === 'update') {
             $data = $request->validate(['academic_year_id' => ['required', 'integer']]);
             $year = AcademicYear::where('school_id', $schoolId)->findOrFail($data['academic_year_id']);
@@ -56,7 +52,6 @@ class AcademicYearController extends Controller
     public function toggleActive(int $id, SchoolContext $schoolContext, AcademicLifecycleService $service)
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
-        abort_unless($schoolId, 403);
         $service->activateAcademicYear($schoolId, $id);
 
         return redirect()->route('akademik.index')->with('success', 'Tahun Akademik aktif berhasil diubah.');

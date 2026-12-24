@@ -39,9 +39,9 @@ class AttendanceController extends Controller
         if ($selectedClassId) {
             // Get all students enrolled in this class
             $students = Student::where('school_id', $schoolId)->where('status', 'active')->where('is_active', true)
-                ->whereHas('schoolClasses', function ($q) use ($selectedClassId) {
+                ->whereHas('schoolClasses', function ($q) use ($selectedClassId, $schoolId) {
                     $q->where('school_classes.id', $selectedClassId)
-                        ->where('school_classes.school_id', session('active_school_id'));
+                        ->where('school_classes.school_id', $schoolId);
                 })
                 ->orderBy('name')
                 ->get();

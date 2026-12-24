@@ -54,11 +54,19 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Check if user is Super Admin (Kepala Sekolah)
+     * Check if user is Platform Super Admin
      */
     public function isSuperAdmin(): bool
     {
         return $this->role === 'super_admin';
+    }
+
+    /**
+     * Check if user is Kepala Sekolah
+     */
+    public function isKepsek(): bool
+    {
+        return $this->role === 'kepsek';
     }
 
     /**

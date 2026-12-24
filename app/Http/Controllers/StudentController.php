@@ -8,6 +8,7 @@ use App\Models\Student;
 use App\Services\AcademicLifecycleService;
 use App\Services\SchoolContext;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class StudentController extends Controller
@@ -15,7 +16,6 @@ class StudentController extends Controller
     public function index(SchoolContext $schoolContext)
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
-        abort_unless($schoolId, 403);
         $students = Student::where('school_id', $schoolId)->with('schoolClasses.academicYear')->orderBy('name')->get();
         $classes = SchoolClass::where('school_id', $schoolId)->with('academicYear')->get();
 
@@ -31,7 +31,6 @@ class StudentController extends Controller
     public function store(Request $request, SchoolContext $schoolContext, AcademicLifecycleService $service)
     {
         $schoolId = $schoolContext->activeSchoolIdFor();
-        abort_unless($schoolId, 403);
 
         if ($request->input('action') === 'photo') {
             $validated = $request->validate([
@@ -90,8 +89,8 @@ class StudentController extends Controller
         $editing = $request->input('action') === 'update';
         $existingStudent = $editing ? Student::where('school_id', $schoolId)->findOrFail($request->integer('student_id')) : null;
         $validated = $request->validate([
-            'nis' => ['required', 'string', Rule::unique('students', 'nis')->ignore($existingStudent?->id)],
-            'nisn' => ['nullable', 'string', Rule::unique('students', 'nisn')->ignore($existingStudent?->id)],
+            'nis' => ['required', 'string', Rule::unique('students', 'nis')->where('school_id', $schoolId)->ignore($existingStudent?->id)],
+            'nisn' => ['nullable', 'string', Rule::unique('students', 'nisn')->where('school_id', $schoolId)->ignore($existingStudent?->id)],
             'name' => ['required', 'string'],
             'gender' => ['required', 'in:L,P'],
             'phone' => ['nullable', 'string'],
@@ -114,18 +113,20 @@ class StudentController extends Controller
             return back()->with('success', 'Data murid berhasil diperbarui.');
         }
 
-        $student = Student::create([
-            ...$validated,
-            'school_id' => $schoolId,
-            'status' => 'active',
-            'is_active' => true,
-        ]);
+        DB::transaction(function () use ($validated, $schoolId): void {
+            $student = Student::create([
+                ...$validated,
+                'school_id' => $schoolId,
+                'status' => 'active',
+                'is_active' => true,
+            ]);
 
-        // Assign to Class
-        ClassStudent::create([
-            'student_id' => $student->id,
-            'school_class_id' => $validated['school_class_id'],
-        ]);
+            // Assign to Class
+            ClassStudent::create([
+                'student_id' => $student->id,
+                'school_class_id' => $validated['school_class_id'],
+            ]);
+        });
 
         return redirect()->route('siswa.index')->with('success', 'Murid berhasil ditambahkan.');
     }

@@ -20,8 +20,8 @@ Artisan::command('inspire', function () {
  * Usage: php artisan spp:generate-billing
  */
 Artisan::command('spp:generate-billing', function () {
-    $activeYear = AcademicYear::where('is_active', true)->first();
-    if (! $activeYear) {
+    $activeYears = AcademicYear::where('is_active', true)->get();
+    if ($activeYears->isEmpty()) {
         $this->error('Tidak ada Tahun Akademik yang aktif.');
 
         return;
@@ -29,62 +29,71 @@ Artisan::command('spp:generate-billing', function () {
 
     $date = Carbon::now();
     $monthLabel = 'SPP Bulanan - '.$date->translatedFormat('F').' '.$date->year;
-
-    $classStudents = ClassStudent::whereHas('schoolClass', function ($q) use ($activeYear) {
-        $q->where('academic_year_id', $activeYear->id);
-    })->with(['student', 'schoolClass'])->get();
-
     $generated = 0;
 
-    DB::transaction(function () use ($classStudents, $activeYear, $monthLabel, &$generated) {
-        foreach ($classStudents as $cs) {
-            $student = $cs->student;
-            $class = $cs->schoolClass;
+    foreach ($activeYears as $activeYear) {
+        $schoolId = $activeYear->school_id;
+        $classStudents = ClassStudent::whereHas('schoolClass', function ($q) use ($schoolId, $activeYear) {
+            $q->where('school_id', $schoolId)
+                ->where('academic_year_id', $activeYear->id);
+        })->whereHas('student', function ($q) use ($schoolId) {
+            $q->where('school_id', $schoolId)
+                ->where('is_active', true)
+                ->where('status', 'active');
+        })->with(['student', 'schoolClass'])->get();
 
-            $existing = Invoice::where('student_id', $student->id)
-                ->where('academic_year_id', $activeYear->id)
-                ->whereHas('invoiceItems', function ($q) use ($monthLabel) {
-                    $q->where('name', $monthLabel);
-                })->exists();
+        DB::transaction(function () use ($classStudents, $schoolId, $activeYear, $monthLabel, &$generated) {
+            foreach ($classStudents as $cs) {
+                $student = $cs->student;
+                $class = $cs->schoolClass;
 
-            if ($existing) {
-                continue;
+                $existing = Invoice::where('school_id', $schoolId)
+                    ->where('student_id', $student->id)
+                    ->where('academic_year_id', $activeYear->id)
+                    ->whereHas('invoiceItems', function ($q) use ($monthLabel) {
+                        $q->where('name', $monthLabel);
+                    })->exists();
+
+                if ($existing) {
+                    continue;
+                }
+
+                $tariff = SppTariff::where('school_id', $schoolId)
+                    ->where('academic_year_id', $activeYear->id)
+                    ->where('type', 'Bulanan')
+                    ->where(function ($q) use ($class) {
+                        $q->where('school_class_id', $class->id)->orWhereNull('school_class_id');
+                    })
+                    ->orderBy('school_class_id', 'desc')
+                    ->first();
+
+                if (! $tariff) {
+                    continue;
+                }
+
+                $invoiceNumber = 'INV/'.Carbon::now()->format('Ymd').'/'.$student->id.'/'.rand(100, 999);
+
+                $invoice = Invoice::create([
+                    'student_id' => $student->id,
+                    'school_id' => $schoolId,
+                    'academic_year_id' => $activeYear->id,
+                    'invoice_number' => $invoiceNumber,
+                    'due_date' => Carbon::now()->endOfMonth()->toDateString(),
+                    'total_amount' => $tariff->amount,
+                    'status' => 'Belum Lunas',
+                ]);
+
+                InvoiceItem::create([
+                    'invoice_id' => $invoice->id,
+                    'spp_tariff_id' => $tariff->id,
+                    'name' => $monthLabel,
+                    'amount' => $tariff->amount,
+                ]);
+
+                $generated++;
             }
-
-            $tariff = SppTariff::where('academic_year_id', $activeYear->id)
-                ->where('type', 'Bulanan')
-                ->where(function ($q) use ($class) {
-                    $q->where('school_class_id', $class->id)->orWhereNull('school_class_id');
-                })
-                ->orderBy('school_class_id', 'desc')
-                ->first();
-
-            if (! $tariff) {
-                continue;
-            }
-
-            $invoiceNumber = 'INV/'.Carbon::now()->format('Ymd').'/'.$student->id.'/'.rand(100, 999);
-
-            $invoice = Invoice::create([
-                'student_id' => $student->id,
-                'school_id' => $student->school_id,
-                'academic_year_id' => $activeYear->id,
-                'invoice_number' => $invoiceNumber,
-                'due_date' => Carbon::now()->endOfMonth()->toDateString(),
-                'total_amount' => $tariff->amount,
-                'status' => 'Belum Lunas',
-            ]);
-
-            InvoiceItem::create([
-                'invoice_id' => $invoice->id,
-                'spp_tariff_id' => $tariff->id,
-                'name' => $monthLabel,
-                'amount' => $tariff->amount,
-            ]);
-
-            $generated++;
-        }
-    });
+        });
+    }
 
     $this->info("Berhasil membuat {$generated} invoice SPP baru untuk bulan ".$date->translatedFormat('F').' '.$date->year.'.');
 })->purpose('Generate monthly SPP billing automatically');

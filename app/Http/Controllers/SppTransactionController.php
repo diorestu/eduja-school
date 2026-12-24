@@ -107,13 +107,16 @@ class SppTransactionController extends Controller
         ]);
     }
 
-    public function generateInvoices(Request $request)
+    public function generateInvoices(Request $request, SchoolContext $schoolContext)
     {
         $validated = $request->validate([
             'billing_month' => 'required|date_format:Y-m',
         ]);
 
-        $activeYear = AcademicYear::where('is_active', true)->first();
+        $schoolId = $schoolContext->activeSchoolIdFor();
+        $activeYear = AcademicYear::where('school_id', $schoolId)
+            ->where('is_active', true)
+            ->first();
         if (! $activeYear) {
             return redirect()->route('spp.transaksi.index')->with('error', 'Tidak ada Tahun Akademik yang aktif saat ini.');
         }
@@ -123,9 +126,14 @@ class SppTransactionController extends Controller
         $year = $date->year;
         $label = 'SPP Bulanan - '.$monthName.' '.$year;
 
-        // Get all active students mapped to classes in this active year
-        $classStudents = ClassStudent::whereHas('schoolClass', function ($q) use ($activeYear) {
-            $q->where('academic_year_id', $activeYear->id);
+        // Get all active students mapped to classes in this school's active year
+        $classStudents = ClassStudent::whereHas('schoolClass', function ($q) use ($schoolId, $activeYear) {
+            $q->where('school_id', $schoolId)
+                ->where('academic_year_id', $activeYear->id);
+        })->whereHas('student', function ($q) use ($schoolId) {
+            $q->where('school_id', $schoolId)
+                ->where('is_active', true)
+                ->where('status', 'active');
         })->with(['student', 'schoolClass'])->get();
 
         if ($classStudents->isEmpty()) {
@@ -134,13 +142,14 @@ class SppTransactionController extends Controller
 
         $generatedCount = 0;
 
-        DB::transaction(function () use ($classStudents, $activeYear, $date, $label, &$generatedCount) {
+        DB::transaction(function () use ($classStudents, $schoolId, $activeYear, $date, $label, &$generatedCount) {
             foreach ($classStudents as $cs) {
                 $student = $cs->student;
                 $class = $cs->schoolClass;
 
                 // Check if an invoice has already been generated for this student and month
-                $existing = Invoice::where('student_id', $student->id)
+                $existing = Invoice::where('school_id', $schoolId)
+                    ->where('student_id', $student->id)
                     ->where('academic_year_id', $activeYear->id)
                     ->whereHas('invoiceItems', function ($q) use ($label) {
                         $q->where('name', $label);
@@ -150,8 +159,9 @@ class SppTransactionController extends Controller
                     continue;
                 }
 
-                // Find tariff for this class (or fallback to any global tariff for the active year)
-                $tariff = SppTariff::where('academic_year_id', $activeYear->id)
+                // Find tariff for this class (or fallback to any global tariff for the school's active year)
+                $tariff = SppTariff::where('school_id', $schoolId)
+                    ->where('academic_year_id', $activeYear->id)
                     ->where('type', 'Bulanan')
                     ->where(function ($q) use ($class) {
                         $q->where('school_class_id', $class->id)
@@ -168,7 +178,7 @@ class SppTransactionController extends Controller
 
                 $invoice = Invoice::create([
                     'student_id' => $student->id,
-                    'school_id' => $student->school_id,
+                    'school_id' => $schoolId,
                     'academic_year_id' => $activeYear->id,
                     'invoice_number' => $invNumber,
                     'due_date' => $date->copy()->endOfMonth(), // due at end of billing month
