@@ -4,11 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\School;
+use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Illuminate\Http\RedirectResponse;
 
 class AuthController extends Controller
@@ -169,6 +172,58 @@ class AuthController extends Controller
         }
 
         return back()->with('success', 'Jika email terdaftar sebagai akun guru yang belum terverifikasi, tautan verifikasi baru telah dikirim.');
+    }
+
+    public function showForgotPassword()
+    {
+        return view('pages.auth.forgot-password');
+    }
+
+    public function sendResetLink(Request $request): RedirectResponse
+    {
+        $request->validate(['email' => 'required|email']);
+
+        Password::sendResetLink(['email' => strtolower(trim($request->input('email')))]);
+
+        return back()->with('status', 'Jika alamat email tersebut terdaftar, tautan pengaturan ulang kata sandi telah dikirim.');
+    }
+
+    public function showResetPassword(Request $request, string $token)
+    {
+        return view('pages.auth.reset-password', [
+            'token' => $token,
+            'email' => $request->query('email', ''),
+        ]);
+    }
+
+    public function resetPassword(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'token' => 'required',
+            'email' => 'required|email',
+            'password' => 'required|string|min:8|confirmed',
+        ]);
+
+        $status = Password::reset(
+            [
+                'email' => strtolower(trim($request->input('email'))),
+                'password' => $request->input('password'),
+                'password_confirmation' => $request->input('password_confirmation'),
+                'token' => $request->input('token'),
+            ],
+            function (User $user, string $password): void {
+                $user->forceFill([
+                    'password' => Hash::make($password),
+                    'remember_token' => Str::random(60),
+                ])->save();
+
+                event(new PasswordReset($user));
+            }
+        );
+
+        return $status === Password::PASSWORD_RESET
+            ? redirect()->route('login')->with('success', 'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.')
+            : back()->withErrors(['email' => __($status)])->onlyInput('email');
     }
 
     /**

@@ -72,6 +72,10 @@ class MenuHelper
                     ['name' => 'Kenaikan Kelas', 'path' => '/academic/promotion', 'permission' => 'academic.promotion', 'roles' => ['super_admin', 'kepsek', 'wakasek', 'tu', 'staf_tu', 'wali_kelas'], 'pro' => false],
                     ['name' => 'Kelulusan', 'path' => '/academic/graduation', 'permission' => 'academic.graduation', 'roles' => ['super_admin', 'kepsek', 'wakasek', 'tu', 'staf_tu', 'wali_kelas'], 'pro' => false],
                     ['name' => 'Alumni', 'path' => '/alumni', 'permission' => 'academic.alumni', 'roles' => ['super_admin', 'kepsek', 'wakasek', 'tu', 'staf_tu', 'alumni'], 'pro' => false],
+                    ['name' => 'Mata Pelajaran', 'path' => '/academic/subjects', 'permission' => 'academic.kbm', 'roles' => ['super_admin', 'kepsek', 'wakasek', 'tu', 'staf_tu', 'wali_kelas', 'guru'], 'pro' => false],
+                    ['name' => 'Jadwal Pelajaran', 'path' => '/academic/schedules', 'permission' => 'academic.kbm', 'roles' => ['super_admin', 'kepsek', 'wakasek', 'tu', 'staf_tu', 'wali_kelas', 'guru'], 'pro' => false],
+                    ['name' => 'Jurnal Mengajar', 'path' => '/academic/journals', 'permission' => 'academic.kbm', 'roles' => ['super_admin', 'kepsek', 'wakasek', 'tu', 'staf_tu', 'wali_kelas', 'guru'], 'pro' => false],
+                    ['name' => 'Nilai & Rapor', 'path' => '/academic/grades', 'permission' => 'academic.kbm', 'roles' => ['super_admin', 'kepsek', 'wakasek', 'tu', 'staf_tu', 'wali_kelas', 'guru'], 'pro' => false],
                 ],
             ],
             [

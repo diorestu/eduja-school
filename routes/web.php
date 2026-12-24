@@ -97,6 +97,11 @@ Route::middleware('guest')->group(function () {
 
     Route::get('/signup', [AuthController::class, 'showSignup'])->name('signup');
     Route::post('/signup', [AuthController::class, 'signup'])->middleware('throttle:10,1')->name('signup.store');
+
+    Route::get('/forgot-password', [AuthController::class, 'showForgotPassword'])->name('password.request');
+    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->middleware('throttle:6,1')->name('password.email');
+    Route::get('/reset-password/{token}', [AuthController::class, 'showResetPassword'])->name('password.reset');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1')->name('password.update');
 });
 
 Route::get('/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])
@@ -173,6 +178,34 @@ Route::middleware('auth')->group(function () {
                 Route::get('/graduation', [AcademicFoundationController::class, 'graduation'])->name('graduation');
                 Route::post('/graduation', [AcademicFoundationController::class, 'graduate'])->name('graduation.store');
             });
+            Route::middleware('permission:academic.kbm,super_admin,kepsek,wakasek,tu,staf_tu,wali_kelas,guru')->group(function () {
+                Route::get('/subjects', [\App\Http\Controllers\AcademicKbmController::class, 'subjects'])->name('subjects');
+                Route::post('/subjects', [\App\Http\Controllers\AcademicKbmController::class, 'storeSubject'])->name('subjects.store');
+                Route::delete('/subjects/{subject}', [\App\Http\Controllers\AcademicKbmController::class, 'destroySubject'])->name('subjects.destroy');
+                Route::get('/schedules', [\App\Http\Controllers\AcademicKbmController::class, 'schedules'])->name('schedules');
+                Route::post('/schedules', [\App\Http\Controllers\AcademicKbmController::class, 'storeSchedule'])->name('schedules.store');
+                Route::delete('/schedules/{schedule}', [\App\Http\Controllers\AcademicKbmController::class, 'destroySchedule'])->name('schedules.destroy');
+                Route::get('/journals', [\App\Http\Controllers\AcademicKbmController::class, 'journals'])->name('journals');
+                Route::post('/journals', [\App\Http\Controllers\AcademicKbmController::class, 'storeJournal'])->name('journals.store');
+                Route::get('/grades', [\App\Http\Controllers\AcademicKbmController::class, 'grades'])->name('grades');
+                Route::post('/grades', [\App\Http\Controllers\AcademicKbmController::class, 'storeGrades'])->name('grades.store');
+                Route::get('/report-card/{student}', [\App\Http\Controllers\AcademicKbmController::class, 'reportCard'])->name('report-card');
+            });
+        });
+
+        Route::prefix('data')->name('data.')->group(function () {
+            Route::middleware('permission:students.view,super_admin,kepsek,wakasek,tu,staf_tu')->group(function () {
+                Route::get('/students/export', [\App\Http\Controllers\DataTransferController::class, 'exportStudents'])->name('students.export');
+                Route::get('/students/template', [\App\Http\Controllers\DataTransferController::class, 'studentTemplate'])->name('students.template');
+                Route::post('/students/import', [\App\Http\Controllers\DataTransferController::class, 'importStudents'])->name('students.import');
+            });
+            Route::middleware('permission:teachers.view,super_admin,kepsek,staf_tu,tu')->group(function () {
+                Route::get('/teachers/export', [\App\Http\Controllers\DataTransferController::class, 'exportTeachers'])->name('teachers.export');
+                Route::get('/teachers/template', [\App\Http\Controllers\DataTransferController::class, 'teacherTemplate'])->name('teachers.template');
+                Route::post('/teachers/import', [\App\Http\Controllers\DataTransferController::class, 'importTeachers'])->name('teachers.import');
+            });
+            Route::middleware('permission:student_attendance.view,super_admin,kepsek,pic_sekolah,wakasek,tu,staf_tu')->get('/attendance/export', [\App\Http\Controllers\DataTransferController::class, 'exportAttendance'])->name('attendance.export');
+            Route::middleware('permission:spp.reports,super_admin,kepsek,bendahara')->get('/finance/export', [\App\Http\Controllers\DataTransferController::class, 'exportFinance'])->name('finance.export');
         });
 
         Route::middleware('permission:finance.approvals,super_admin,kepsek,wakasek,tu,staf_tu,bendahara,teller,wali_kelas')->prefix('approvals')->name('approvals.')->group(function () {

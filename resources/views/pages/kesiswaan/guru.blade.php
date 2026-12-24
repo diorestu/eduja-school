@@ -12,6 +12,18 @@
         <div class="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">{{ $errors->first() }}</div>
     @endif
 
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ route('data.teachers.export') }}" class="inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">Ekspor CSV GTK</a>
+            <a href="{{ route('data.teachers.template') }}" class="inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">Unduh Template CSV</a>
+        </div>
+        <form action="{{ route('data.teachers.import') }}" method="POST" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2">
+            @csrf
+            <input type="file" name="file" accept=".csv,text/csv" required class="text-xs text-gray-600 dark:text-gray-300">
+            <button type="submit" class="inline-flex h-10 items-center rounded-lg bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700">Impor CSV</button>
+        </form>
+    </div>
+
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <!-- Form Tambah -->
         <div class="lg:col-span-1">

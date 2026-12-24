@@ -43,8 +43,9 @@
                     </button>
                 </div>
                 @error('password')<p id="password-error" class="mt-2 text-xs font-medium text-red-700" role="alert">{{ $message }}</p>@enderror
-                <div class="mt-2 flex justify-end">
-                    <a href="/contact" class="auth-link whitespace-nowrap text-xs font-bold text-[var(--auth-teal)]">Butuh bantuan masuk?</a>
+                <div class="mt-2 flex items-center justify-between gap-3">
+                    <a href="{{ route('password.request') }}" class="auth-link whitespace-nowrap text-xs font-bold text-[var(--auth-teal)] hover:underline">Lupa kata sandi?</a>
+                    <a href="/contact" class="auth-link whitespace-nowrap text-xs font-medium text-[var(--auth-ink)]/55 hover:text-[var(--auth-teal)]">Butuh bantuan masuk?</a>
                 </div>
             </div>
             <label class="flex select-none items-center gap-2 pt-1 text-sm text-[var(--auth-ink)]/60"><input type="checkbox" name="remember" class="rounded border-slate-300 text-[var(--auth-teal)] focus:ring-0"> Ingat saya di perangkat ini</label>
