@@ -188,7 +188,18 @@ class MenuHelper
 
         foreach (self::menuDefinitions() as $item) {
             if ($item['name'] === 'Dashboard') {
+                if ($user->role === 'super_admin') {
+                    $item['path'] = '/superadmin';
+                }
                 $visibleItems[] = $item;
+
+                continue;
+            }
+
+            if (str_starts_with($item['path'] ?? '', '/superadmin')) {
+                if ($user->role === 'super_admin') {
+                    $visibleItems[] = $item;
+                }
 
                 continue;
             }

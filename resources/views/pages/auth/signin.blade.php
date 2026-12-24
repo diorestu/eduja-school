@@ -21,7 +21,16 @@
     <main class="auth-content flex items-center justify-center px-6 py-10 sm:px-10 md:px-16"><div class="w-full max-w-[430px]">
         <a href="/" class="auth-link mb-10 inline-flex items-center gap-2 text-sm font-semibold text-[var(--auth-ink)]/55 hover:text-[var(--auth-teal)]"><i class="bx bx-arrow-back"></i> Kembali ke beranda</a>
         <div class="mb-8"><p class="text-sm font-bold text-[var(--auth-teal)]">Selamat datang kembali</p><h2 class="auth-display mt-2 text-5xl leading-none">Masuk ke EDUJA</h2><p class="mt-4 text-sm leading-6 text-[var(--auth-ink)]/60">Lanjutkan mengelola sekolah dengan informasi yang lebih terarah.</p></div>
+        @if(session('success'))<div class="mb-6 flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800" role="status"><i class="bx bx-check-circle mt-0.5 text-lg"></i><span>{{ session('success') }}</span></div>@endif
         @if($errors->any())<div class="mb-6 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert"><i class="bx bx-error-circle mt-0.5 text-lg"></i><span>{{ $errors->first() }}</span></div>@endif
+        @if(session('unverified_email'))
+            <form action="{{ route('verification.resend') }}" method="POST" class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                @csrf
+                <input type="hidden" name="email" value="{{ session('unverified_email') }}">
+                <p>Belum menerima email verifikasi untuk <strong>{{ session('unverified_email') }}</strong>?</p>
+                <button type="submit" class="auth-link mt-2 font-bold text-[var(--auth-teal)] hover:underline">Kirim ulang tautan verifikasi</button>
+            </form>
+        @endif
         <form action="{{ route('signin') }}" method="POST" class="space-y-5">@csrf
             <div><label for="login" class="mb-2 block text-sm font-bold">Email atau nomor HP</label><input class="auth-input w-full rounded-2xl px-4 py-3.5 text-sm" type="text" id="login" name="login" value="{{ old('login') }}" required placeholder="nama@sekolah.sch.id atau 08..." autocomplete="username" @if($errors->has('email')) aria-invalid="true" aria-describedby="login-error" @endif>@error('email')<p id="login-error" class="mt-2 text-xs font-medium text-red-700" role="alert">{{ $message }}</p>@enderror</div>
             <div>
@@ -42,6 +51,7 @@
             <button type="submit" class="auth-button w-full rounded-2xl py-4 text-sm font-bold text-white" data-submit-button><span data-submit-label>Masuk ke dasbor</span> <i class="bx bx-right-arrow-alt ml-1 align-middle text-lg" data-submit-icon></i></button>
         </form>
         <p class="mt-8 border-t border-[var(--auth-line)] pt-6 text-center text-sm text-[var(--auth-ink)]/55">Belum memiliki akun? <a href="/signup" class="auth-link font-bold text-[var(--auth-teal)] hover:underline">Daftar akun baru</a></p>
+        <p class="mt-3 text-center text-xs leading-5 text-[var(--auth-ink)]/50">Akun siswa, alumni, staf, dinas, yayasan, dan GTK buatan sekolah menggunakan email/nomor HP yang diberikan admin. Wali murid, guru mandiri, dan PIC sekolah dapat mendaftar mandiri.</p>
         <button @click="$store.theme.toggle()" class="auth-link fixed bottom-6 right-6 flex h-11 w-11 items-center justify-center rounded-full border border-[var(--auth-line)] bg-white/75 text-[var(--auth-ink)] shadow-sm" aria-label="Ganti tema"><i x-show="$store.theme.theme === 'light'" class="bx bx-moon text-lg"></i><i x-show="$store.theme.theme === 'dark'" class="bx bx-sun text-lg" style="display:none"></i></button>
     </div></main>
 </div>

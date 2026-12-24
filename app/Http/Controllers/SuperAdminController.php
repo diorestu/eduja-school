@@ -36,21 +36,76 @@ class SuperAdminController extends Controller
         return redirect()->route('superadmin.dashboard')->with('success', 'Pendaftaran sekolah berhasil disetujui.');
     }
 
-    public function schools()
+    public function dashboard()
     {
-        $schools = School::query()
+        $pendingSchools = School::query()
+            ->where('status', 'pending')
+            ->with(['roles' => fn ($query) => $query->where('role', 'pic_sekolah')->with('user:id,name,email')])
+            ->orderBy('name')
+            ->get();
+
+        $activeSchoolsQuery = School::query()
             ->where('status', 'active')
-            ->where('is_active', true)
+            ->where('is_active', true);
+
+        $activeSchoolsCount = (clone $activeSchoolsQuery)->count();
+
+        $activeSchoolList = (clone $activeSchoolsQuery)
+            ->with(['roles' => fn ($query) => $query
+                ->whereIn('role', ['kepsek', 'pic_sekolah'])
+                ->where('is_active', true)
+                ->where('membership_status', 'active')
+                ->with('user:id,name,email')])
             ->withCount([
                 'teachers as active_teachers_count' => fn ($query) => $query->where('status', 'active')->where('is_active', true),
                 'students as active_students_count' => fn ($query) => $query->where('status', 'active')->where('is_active', true),
             ])
             ->orderBy('name')
-            ->paginate(25);
+            ->limit(10)
+            ->get();
+
+        return view('pages.superadmin.dashboard', [
+            'title' => 'Dashboard Superadmin',
+            'pendingSchools' => $pendingSchools,
+            'activeSchools' => $activeSchoolsCount,
+            'activeSchoolList' => $activeSchoolList,
+        ]);
+    }
+
+    public function schools(Request $request)
+    {
+        $search = trim($request->string('q')->toString());
+
+        $schools = School::query()
+            ->where('status', 'active')
+            ->where('is_active', true)
+            ->when($search !== '', function ($query) use ($search): void {
+                $like = '%'.$search.'%';
+                $query->where(function ($nested) use ($like): void {
+                    $nested->where('name', 'like', $like)
+                        ->orWhere('npsn', 'like', $like)
+                        ->orWhere('registration_code', 'like', $like)
+                        ->orWhere('city', 'like', $like)
+                        ->orWhere('province', 'like', $like);
+                });
+            })
+            ->with(['roles' => fn ($query) => $query
+                ->whereIn('role', ['kepsek', 'pic_sekolah'])
+                ->where('is_active', true)
+                ->where('membership_status', 'active')
+                ->with('user:id,name,email')])
+            ->withCount([
+                'teachers as active_teachers_count' => fn ($query) => $query->where('status', 'active')->where('is_active', true),
+                'students as active_students_count' => fn ($query) => $query->where('status', 'active')->where('is_active', true),
+            ])
+            ->orderBy('name')
+            ->paginate(25)
+            ->withQueryString();
 
         return view('pages.superadmin.schools', [
             'title' => 'Sekolah Aktif',
             'schools' => $schools,
+            'search' => $search,
         ]);
     }
 

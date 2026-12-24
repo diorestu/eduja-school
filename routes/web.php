@@ -99,6 +99,14 @@ Route::middleware('guest')->group(function () {
     Route::post('/signup', [AuthController::class, 'signup'])->name('signup.store');
 });
 
+Route::get('/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])
+    ->middleware(['signed', 'throttle:6,1'])
+    ->name('verification.verify');
+
+Route::post('/email/verification-notification', [AuthController::class, 'resendVerification'])
+    ->middleware('throttle:6,1')
+    ->name('verification.resend');
+
 // --- AUTH PROTECTED ROUTES ---
 Route::middleware('auth')->group(function () {
 
@@ -106,15 +114,10 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/school/select', [SchoolSelectionController::class, 'index'])->name('school.select');
     Route::post('/school/switch', [SchoolSelectionController::class, 'switch'])->name('school.switch');
+    Route::post('/school/join', [SchoolSelectionController::class, 'join'])->name('school.join');
 
     Route::middleware('superadmin')->prefix('superadmin')->name('superadmin.')->group(function () {
-        Route::get('/', function () {
-            return view('pages.superadmin.dashboard', [
-                'title' => 'Dashboard Superadmin',
-                'pendingSchools' => \App\Models\School::where('status', 'pending')->orderBy('name')->get(),
-                'activeSchools' => \App\Models\School::where('status', 'active')->where('is_active', true)->count(),
-            ]);
-        })->name('dashboard');
+        Route::get('/', [\App\Http\Controllers\SuperAdminController::class, 'dashboard'])->name('dashboard');
         Route::get('/schools', [\App\Http\Controllers\SuperAdminController::class, 'schools'])->name('schools.index');
         Route::post('/schools/{school}/approve', [\App\Http\Controllers\SuperAdminController::class, 'approveSchool'])->name('schools.approve');
         Route::get('/subscriptions', [\App\Http\Controllers\SuperAdminController::class, 'subscriptions'])->name('subscriptions.index');

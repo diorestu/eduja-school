@@ -60,12 +60,21 @@ class DatabaseSeeder extends Seeder
         );
 
         // 1. Seed Users (Roles)
-        $admin = User::updateOrCreate(
-            ['email' => 'admin@eduja.sch.id'],
+        User::updateOrCreate(
+            ['email' => 'superadmin@eduja.sch.id'],
+            [
+                'name' => 'Superadmin Platform EDUJA',
+                'password' => Hash::make('password'),
+                'role' => 'super_admin', // Admin Platform EDUJA
+            ]
+        );
+
+        $kepsek = User::updateOrCreate(
+            ['email' => 'kepsek@eduja.sch.id'],
             [
                 'name' => 'Dr. H. Ahmad Dahlan, M.Pd.',
                 'password' => Hash::make('password'),
-                'role' => 'super_admin', // Kepala Sekolah
+                'role' => 'kepsek', // Kepala Sekolah
             ]
         );
 
@@ -106,9 +115,8 @@ class DatabaseSeeder extends Seeder
         );
 
         foreach ([
-            [$admin, 'kepsek'],
-            [$admin, 'super_admin'],
-            [$admin, 'yayasan'],
+            [$kepsek, 'kepsek'],
+            [$kepsek, 'yayasan'],
             [$bendahara, 'bendahara'],
             [$tu, 'tu'],
             [$tu, 'staf_tu'],
@@ -599,7 +607,7 @@ class DatabaseSeeder extends Seeder
 
         Announcement::updateOrCreate(
             ['school_id' => $school->id, 'title' => 'Awal Tahun Ajaran 2026/2027'],
-            ['created_by' => $admin->id, 'category' => 'akademik', 'body' => 'Kegiatan belajar mengajar dimulai sesuai kalender akademik.', 'target_type' => 'school', 'published_at' => now()],
+            ['created_by' => $kepsek->id, 'category' => 'akademik', 'body' => 'Kegiatan belajar mengajar dimulai sesuai kalender akademik.', 'target_type' => 'school', 'published_at' => now()],
         );
     }
 }

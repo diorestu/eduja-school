@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\School;
 use App\Services\RoleRedirectService;
 use App\Services\SchoolContext;
 use Illuminate\Http\RedirectResponse;
@@ -56,5 +57,43 @@ class SchoolSelectionController extends Controller
         $request->session()->forget('url.intended');
 
         return redirect()->route('dashboard')->with('success', 'Konteks sekolah aktif diperbarui.');
+    }
+
+    public function join(Request $request, SchoolContext $schoolContext): RedirectResponse
+    {
+        $user = $request->user();
+        if (in_array($user->role, ['super_admin', 'dinas', 'yayasan'], true)) {
+            return redirect()->route(app(RoleRedirectService::class)->afterLogin($user));
+        }
+
+        if (! in_array($user->role, ['guru', 'orang_tua'], true)) {
+            return back()->withErrors(['school_code' => 'Hanya akun guru dan wali murid yang dapat bergabung menggunakan kode sekolah.']);
+        }
+
+        $validated = $request->validate([
+            'school_code' => ['required', 'string', 'max:50'],
+        ], [
+            'school_code.required' => 'Masukkan kode sekolah yang diberikan oleh sekolah.',
+        ]);
+
+        $school = School::query()
+            ->where('registration_code', trim($validated['school_code']))
+            ->where('status', 'active')
+            ->where('is_active', true)
+            ->first();
+
+        if (! $school) {
+            return back()->withErrors(['school_code' => 'Kode sekolah tidak valid atau sekolah belum aktif.'])->withInput();
+        }
+
+        $school->roles()->updateOrCreate(
+            ['user_id' => $user->id, 'role' => $user->role],
+            ['is_active' => true, 'membership_status' => 'active'],
+        );
+
+        $schoolContext->setActiveSchool($user, $school->id);
+        $request->session()->forget('url.intended');
+
+        return redirect()->route('dashboard')->with('success', 'Berhasil bergabung ke '.$school->name.'.');
     }
 }

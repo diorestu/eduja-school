@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\School;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -35,20 +36,36 @@ class AuthController extends Controller
             ? User::where('email', strtolower($login))->first()
             : User::where('phone_normalized', $this->normalizePhone($login))->first();
 
-        $emailVerificationSatisfied = ! in_array($user?->role, ['guru'], true)
-            || $user?->registration_type === 'school_staff'
-            || filled($user?->email_verified_at);
-
-        if ($user && Hash::check($credentials['password'], $user->password) && $user->onboarding_status === 'active' && $emailVerificationSatisfied) {
-            Auth::login($user, $request->boolean('remember'));
-            $request->session()->regenerate();
-
-            return $this->redirectAfterLogin($request, $user);
+        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+            return back()->withErrors([
+                'email' => 'Email/nomor HP atau kata sandi tidak valid.',
+            ])->onlyInput('login');
         }
 
-        return back()->withErrors([
-            'email' => 'Email/nomor HP atau password tidak valid, atau akun belum aktif.',
-        ])->onlyInput('login');
+        if ($user->onboarding_status !== 'active') {
+            $message = $user->role === 'pic_sekolah' && $user->onboarding_status === 'pending'
+                ? 'Akun PIC sekolah Anda masih menunggu persetujuan superadmin.'
+                : 'Akun Anda belum aktif. Silakan hubungi admin sekolah atau superadmin.';
+
+            return back()->withErrors([
+                'email' => $message,
+            ])->onlyInput('login');
+        }
+
+        $emailVerificationSatisfied = $user->role !== 'guru'
+            || $user->registration_type === 'school_staff'
+            || filled($user->email_verified_at);
+
+        if (! $emailVerificationSatisfied) {
+            return back()->withErrors([
+                'email' => 'Email akun guru Anda belum terverifikasi. Periksa kotak masuk email atau kirim ulang tautan verifikasi.',
+            ])->with('unverified_email', $user->email)->onlyInput('login');
+        }
+
+        Auth::login($user, $request->boolean('remember'));
+        $request->session()->regenerate();
+
+        return $this->redirectAfterLogin($request, $user);
     }
 
     private function redirectAfterLogin(Request $request, User $user): RedirectResponse
@@ -82,28 +99,76 @@ class AuthController extends Controller
      */
     public function signup(Request $request)
     {
+        $registrationType = $request->input('registration_type');
         $validated = $request->validate([
             'registration_type' => 'required|in:guru,wali_murid,sekolah',
             'fname' => 'required|string|max:100', 'lname' => 'required|string|max:100',
             'email' => 'required|email|unique:users,email', 'password' => 'required|string|min:6',
             'phone' => 'nullable|string|max:30',
-            'school_code' => 'nullable|string|max:50', 'school_name' => 'required_if:registration_type,sekolah|string|max:150',
+            'school_code' => $registrationType === 'wali_murid' ? 'required|string|max:50' : 'nullable|string|max:50',
+            'school_name' => 'required_if:registration_type,sekolah|string|max:150',
+        ], [
+            'school_code.required' => 'Kode sekolah wajib diisi untuk pendaftaran wali murid.',
         ]);
         $type = $validated['registration_type'];
         $role = ['guru' => 'guru', 'wali_murid' => 'orang_tua', 'sekolah' => 'pic_sekolah'][$type];
         $school = null;
         if (in_array($type, ['guru', 'wali_murid'], true) && ! empty($validated['school_code'])) {
-            $school = School::where('registration_code', $validated['school_code'])->where('status', 'active')->first();
+            $school = School::where('registration_code', trim($validated['school_code']))->where('status', 'active')->where('is_active', true)->first();
             if (! $school) return back()->withErrors(['school_code' => 'Kode sekolah tidak valid atau sekolah belum aktif.'])->withInput();
         }
         $user = DB::transaction(function () use ($validated, $type, $role, $school) {
-            $user = User::create(['name' => $validated['fname'].' '.$validated['lname'], 'email' => $validated['email'], 'phone' => $validated['phone'] ?? null, 'phone_normalized' => filled($validated['phone'] ?? null) ? $this->normalizePhone($validated['phone']) : null, 'password' => Hash::make($validated['password']), 'role' => $role, 'registration_type' => $type, 'onboarding_status' => $type === 'sekolah' ? 'pending' : 'active']);
+            $user = User::create(['name' => $validated['fname'].' '.$validated['lname'], 'email' => strtolower($validated['email']), 'phone' => $validated['phone'] ?? null, 'phone_normalized' => filled($validated['phone'] ?? null) ? $this->normalizePhone($validated['phone']) : null, 'password' => Hash::make($validated['password']), 'role' => $role, 'registration_type' => $type, 'onboarding_status' => $type === 'sekolah' ? 'pending' : 'active']);
             if ($type === 'sekolah') $school = School::create(['name' => $validated['school_name'], 'status' => 'pending', 'is_active' => false, 'registration_code' => strtoupper('EDUJA-'.substr(bin2hex(random_bytes(4)), 0, 8))]);
             if ($school) $school->roles()->create(['user_id' => $user->id, 'role' => $role, 'is_active' => $type !== 'sekolah', 'membership_status' => $type === 'sekolah' ? 'pending' : 'active']);
             return $user;
         });
-        if ($type === 'wali_murid') Auth::login($user);
-        return $type === 'wali_murid' ? redirect()->route('dashboard')->with('success', 'Akun wali murid berhasil didaftarkan!') : redirect()->route('login')->with('success', $type === 'sekolah' ? 'Pendaftaran sekolah menunggu verifikasi superadmin.' : 'Silakan verifikasi email sebelum masuk.');
+        if ($type === 'guru') {
+            $user->sendEmailVerificationNotification();
+        }
+        if ($type === 'wali_murid') {
+            Auth::login($user);
+            $request->session()->regenerate();
+
+            return $this->redirectAfterLogin($request, $user)->with('success', 'Akun wali murid berhasil didaftarkan!');
+        }
+
+        return redirect()->route('login')->with('success', $type === 'sekolah'
+            ? 'Pendaftaran sekolah diterima dan sedang menunggu verifikasi superadmin.'
+            : 'Akun guru berhasil dibuat. Kami telah mengirim tautan verifikasi ke email Anda—silakan verifikasi sebelum masuk.');
+    }
+
+    public function verifyEmail(Request $request, string $id, string $hash): RedirectResponse
+    {
+        $user = User::findOrFail($id);
+
+        if (! hash_equals((string) $hash, sha1($user->getEmailForVerification()))) {
+            return redirect()->route('login')->withErrors([
+                'email' => 'Tautan verifikasi email tidak valid.',
+            ]);
+        }
+
+        if (! $user->hasVerifiedEmail()) {
+            $user->markEmailAsVerified();
+            event(new Verified($user));
+        }
+
+        return redirect()->route('login')->with('success', 'Email berhasil diverifikasi. Silakan masuk ke akun EDUJA Anda.');
+    }
+
+    public function resendVerification(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'email' => 'required|email',
+        ]);
+
+        $user = User::where('email', strtolower($validated['email']))->first();
+
+        if ($user && $user->role === 'guru' && $user->registration_type !== 'school_staff' && ! $user->hasVerifiedEmail()) {
+            $user->sendEmailVerificationNotification();
+        }
+
+        return back()->with('success', 'Jika email terdaftar sebagai akun guru yang belum terverifikasi, tautan verifikasi baru telah dikirim.');
     }
 
     /**

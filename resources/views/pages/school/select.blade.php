@@ -37,5 +37,24 @@
                 </div>
             @endforelse
         </div>
+
+        @if(in_array(auth()->user()->role, ['guru', 'orang_tua'], true))
+            <form action="{{ route('school.join') }}" method="POST" class="mt-6 max-w-md rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-gray-900/40">
+                @csrf
+                <h2 class="text-sm font-semibold text-gray-900 dark:text-white/90">Gabung sekolah dengan kode</h2>
+                <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">Masukkan kode registrasi yang diberikan oleh admin sekolah Anda.</p>
+                <div class="mt-3 flex gap-2">
+                    <input type="text" name="school_code" value="{{ old('school_code') }}" required placeholder="EDUJA-XXXXXX"
+                        class="h-10 flex-1 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-white/90">
+                    <button type="submit"
+                        class="inline-flex h-10 items-center justify-center rounded-lg bg-brand-500 px-4 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+                        Gabung
+                    </button>
+                </div>
+                @error('school_code')
+                    <p class="mt-2 text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</p>
+                @enderror
+            </form>
+        @endif
     </section>
 @endsection
