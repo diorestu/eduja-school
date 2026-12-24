@@ -72,16 +72,58 @@ class DashboardController extends Controller
             ->get();
 
         $months = collect(range(5, 0))->map(fn (int $offset) => now()->subMonths($offset)->startOfMonth());
+        $rangeStart = $months->first()->toDateString();
+        $rangeEnd = $months->last()->copy()->addMonth()->toDateString();
+        $monthKeys = $months->map(fn (Carbon $month) => $month->format('Y-m'))->all();
+
+        $studentAttendanceCounts = StudentAttendance::where('school_id', $schoolId)
+            ->where('status', 'H')
+            ->whereDate('attendance_date', '>=', $rangeStart)
+            ->whereDate('attendance_date', '<', $rangeEnd)
+            ->get(['attendance_date'])
+            ->countBy(fn ($row) => Carbon::parse($row->attendance_date)->format('Y-m'));
+
+        $gtkAttendanceRows = TeacherAttendance::where('school_id', $schoolId)
+            ->where('status', 'H')
+            ->whereDate('attendance_date', '>=', $rangeStart)
+            ->whereDate('attendance_date', '<', $rangeEnd)
+            ->with('teacher:id,role_type')
+            ->get(['teacher_id', 'attendance_date']);
+
+        $teacherAttendanceCounts = $gtkAttendanceRows
+            ->filter(fn ($row) => $row->teacher?->role_type === 'Guru')
+            ->countBy(fn ($row) => Carbon::parse($row->attendance_date)->format('Y-m'));
+
+        $staffAttendanceCounts = $gtkAttendanceRows
+            ->filter(fn ($row) => $row->teacher && $row->teacher->role_type !== 'Guru')
+            ->countBy(fn ($row) => Carbon::parse($row->attendance_date)->format('Y-m'));
+
+        $incomeSums = Transaction::whereHas('invoice', fn ($query) => $schoolId ? $query->ownedBySchool($schoolId) : $query)
+            ->whereIn('status', ['approved', 'confirmed'])
+            ->whereDate('payment_date', '>=', $rangeStart)
+            ->whereDate('payment_date', '<', $rangeEnd)
+            ->get(['payment_date', 'amount_paid'])
+            ->groupBy(fn ($row) => Carbon::parse($row->payment_date)->format('Y-m'))
+            ->map(fn ($group) => (float) $group->sum('amount_paid'));
+
+        $expenseSums = Expense::where('school_id', $schoolId)
+            ->where('status', 'approved')
+            ->whereDate('transaction_date', '>=', $rangeStart)
+            ->whereDate('transaction_date', '<', $rangeEnd)
+            ->get(['transaction_date', 'amount'])
+            ->groupBy(fn ($row) => Carbon::parse($row->transaction_date)->format('Y-m'))
+            ->map(fn ($group) => (float) $group->sum('amount'));
+
         $attendanceSeries = [
             'months' => $months->map(fn (Carbon $month) => $month->format('M Y'))->values()->all(),
-            'students' => $months->map(fn (Carbon $month) => StudentAttendance::where('school_id', $schoolId)->where('status', 'H')->whereDate('attendance_date', '>=', $month)->whereDate('attendance_date', '<', $month->copy()->addMonth())->count())->values()->all(),
-            'teachers' => $months->map(fn (Carbon $month) => TeacherAttendance::where('school_id', $schoolId)->where('status', 'H')->whereHas('teacher', fn ($query) => $query->where('role_type', 'Guru'))->whereDate('attendance_date', '>=', $month)->whereDate('attendance_date', '<', $month->copy()->addMonth())->count())->values()->all(),
-            'staff' => $months->map(fn (Carbon $month) => TeacherAttendance::where('school_id', $schoolId)->where('status', 'H')->whereHas('teacher', fn ($query) => $query->where('role_type', '!=', 'Guru'))->whereDate('attendance_date', '>=', $month)->whereDate('attendance_date', '<', $month->copy()->addMonth())->count())->values()->all(),
+            'students' => array_map(fn (string $key) => (int) ($studentAttendanceCounts[$key] ?? 0), $monthKeys),
+            'teachers' => array_map(fn (string $key) => (int) ($teacherAttendanceCounts[$key] ?? 0), $monthKeys),
+            'staff' => array_map(fn (string $key) => (int) ($staffAttendanceCounts[$key] ?? 0), $monthKeys),
         ];
         $financeSeries = [
             'months' => $attendanceSeries['months'],
-            'income' => $months->map(fn (Carbon $month) => (float) Transaction::whereHas('invoice', fn ($query) => $schoolId ? $query->ownedBySchool($schoolId) : $query)->whereIn('status', ['approved', 'confirmed'])->whereDate('payment_date', '>=', $month)->whereDate('payment_date', '<', $month->copy()->addMonth())->sum('amount_paid'))->values()->all(),
-            'expenses' => $months->map(fn (Carbon $month) => (float) Expense::where('school_id', $schoolId)->where('status', 'approved')->whereDate('transaction_date', '>=', $month)->whereDate('transaction_date', '<', $month->copy()->addMonth())->sum('amount'))->values()->all(),
+            'income' => array_map(fn (string $key) => (float) ($incomeSums[$key] ?? 0), $monthKeys),
+            'expenses' => array_map(fn (string $key) => (float) ($expenseSums[$key] ?? 0), $monthKeys),
         ];
 
         return view('pages.dashboard.school', [

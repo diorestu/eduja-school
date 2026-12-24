@@ -93,10 +93,10 @@ Route::post('/contact', function (\Illuminate\Http\Request $request) {
 // --- AUTH GUEST ONLY (SIGN IN & SIGN UP) ---
 Route::middleware('guest')->group(function () {
     Route::get('/signin', [AuthController::class, 'showSignin'])->name('login'); // Naming as 'login' binds Laravel default redirects
-    Route::post('/signin', [AuthController::class, 'signin'])->name('signin');
+    Route::post('/signin', [AuthController::class, 'signin'])->middleware('throttle:10,1')->name('signin');
 
     Route::get('/signup', [AuthController::class, 'showSignup'])->name('signup');
-    Route::post('/signup', [AuthController::class, 'signup'])->name('signup.store');
+    Route::post('/signup', [AuthController::class, 'signup'])->middleware('throttle:10,1')->name('signup.store');
 });
 
 Route::get('/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])
